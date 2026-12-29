@@ -48,6 +48,24 @@ export interface AppState {
 export interface ApplyResult {
   files: string[];
   warnings: string[];
+  snapshotId?: string | null;
+}
+
+export interface SnapshotInfo {
+  id: string;
+  createdAtMs: number;
+  product: string;
+  edition: Edition;
+  profile: string;
+  files: string[];
+}
+
+export interface RollbackResult {
+  snapshotId: string;
+  profile: string;
+  product: string;
+  restored: string[];
+  removed: string[];
 }
 
 export interface DoctorIssue {

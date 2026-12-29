@@ -1,4 +1,13 @@
-import type { AppState, ApplyResult, DoctorIssue, McpServer, Profile, Provider } from './types';
+import type {
+  AppState,
+  ApplyResult,
+  DoctorIssue,
+  McpServer,
+  Profile,
+  Provider,
+  RollbackResult,
+  SnapshotInfo,
+} from './types';
 import { demoState } from './demo';
 
 export interface ProfileDraft {
@@ -45,6 +54,30 @@ export async function applyProfile(product: string, edition: string): Promise<Ap
   return demoApply(product, edition);
 }
 
+export async function launchProduct(product: string, edition: string): Promise<ApplyResult> {
+  if (isDesktop()) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    return await invoke<ApplyResult>('launch_product', { product, edition });
+  }
+  return demoApply(product, edition);
+}
+
+export async function rollbackProject(): Promise<RollbackResult> {
+  if (isDesktop()) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    return await invoke<RollbackResult>('rollback_project');
+  }
+  return demoRollback();
+}
+
+export async function listSnapshots(): Promise<SnapshotInfo[]> {
+  if (isDesktop()) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    return await invoke<SnapshotInfo[]>('list_snapshots');
+  }
+  return demoSnapshots.map((snapshot) => ({ ...snapshot, files: [...snapshot.files] }));
+}
+
 export async function runDoctor(): Promise<DoctorIssue[]> {
   if (isDesktop()) {
     const { invoke } = await import('@tauri-apps/api/core');
@@ -69,7 +102,32 @@ function demoApply(product: string, edition: string): ApplyResult {
     if (adapter.projectSkills) files.push(adapter.projectSkills);
     else warnings.push(`${product}: project skills are not supported yet.`);
   }
-  return { files, warnings };
+  if (files.length === 0) return { files, warnings, snapshotId: null };
+  const now = Date.now();
+  const snapshot: SnapshotInfo = {
+    id: String(now),
+    createdAtMs: now,
+    product,
+    edition: adapter.edition,
+    profile: profile.name,
+    files: [...files],
+  };
+  demoSnapshots.push(snapshot);
+  return { files, warnings, snapshotId: snapshot.id };
+}
+
+const demoSnapshots: SnapshotInfo[] = [];
+
+function demoRollback(): RollbackResult {
+  const snapshot = demoSnapshots.pop();
+  if (!snapshot) throw new Error(`no apply snapshot found for ${demo.cwd}`);
+  return {
+    snapshotId: snapshot.id,
+    profile: snapshot.profile,
+    product: snapshot.product,
+    restored: [...snapshot.files],
+    removed: [],
+  };
 }
 
 /* ---- Browser demo fallback: mirrors cove_core::ops on in-memory data ---- */
