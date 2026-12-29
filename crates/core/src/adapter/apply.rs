@@ -613,6 +613,64 @@ mod tests {
     }
 
     #[test]
+    fn codex_writes_remote_mcp_url() {
+        let dir = temp_project("codex-remote");
+        let adapter = find(Product::Codex, Edition::Cli).unwrap();
+        let mut profile = sample_profile();
+        profile.provider = None;
+        profile.mcp = vec![McpServer {
+            name: "context7".into(),
+            command: None,
+            args: vec![],
+            env: Default::default(),
+            url: Some("https://mcp.context7.com/mcp".into()),
+        }];
+
+        let report = apply(adapter, &profile, &dir, Path::new("unused")).unwrap();
+
+        assert_eq!(report.warnings, Vec::<String>::new());
+        let doc: toml::Table =
+            toml::from_str(&fs::read_to_string(dir.join(".codex/config.toml")).unwrap()).unwrap();
+        assert_eq!(
+            doc["mcp_servers"]["context7"]["url"].as_str(),
+            Some("https://mcp.context7.com/mcp")
+        );
+        assert!(doc["mcp_servers"]["context7"].get("command").is_none());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn skills_materialize_for_codex_qoder_and_antigravity() {
+        let skills_dir = temp_project("skills-new-source");
+        fs::create_dir_all(skills_dir.join("code-review")).unwrap();
+        fs::write(skills_dir.join("code-review/SKILL.md"), "# review").unwrap();
+        for (product, expected) in [
+            (Product::Codex, ".agents/skills/code-review/SKILL.md"),
+            (Product::Qoder, ".qoder/skills/code-review/SKILL.md"),
+            (Product::Antigravity, ".agents/skills/code-review/SKILL.md"),
+        ] {
+            let dir = temp_project(&format!("skills-{}", product.id()));
+            let adapter = find(product, Edition::Cli).unwrap();
+            let profile = Profile {
+                name: "skills-only".into(),
+                provider: None,
+                skills: vec!["code-review".into()],
+                mcp: vec![],
+            };
+
+            let report = apply(adapter, &profile, &dir, &skills_dir).unwrap();
+
+            assert_eq!(report.warnings, Vec::<String>::new());
+            assert!(
+                dir.join(expected).exists(),
+                "{product:?} missing {expected}"
+            );
+            fs::remove_dir_all(dir).unwrap();
+        }
+        fs::remove_dir_all(skills_dir).unwrap();
+    }
+
+    #[test]
     fn opencode_nests_mcp_under_servers() {
         let dir = temp_project("opencode");
         let adapter = find(Product::OpenCode, Edition::Cli).unwrap();

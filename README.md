@@ -25,7 +25,7 @@
 
 - **Provider 写入**：Claude Code（`env` 中 `ANTHROPIC_BASE_URL` / `ANTHROPIC_MODEL`）、Codex（`model_providers`）；其余产品以各自原生方式配置。
 - **MCP 写入**：5 个产品均支持，合并到各自项目级原生配置，不覆盖已有条目。
-- **Skills 物化**：Claude Code、OpenCode 支持（从 `<config dir>/skills/<name>` 链接/复制到项目）。
+- **Skills 物化**：5 个产品均支持（从 `<config dir>/skills/<name>` 链接/复制到项目原生 skills 目录）。
 
 ## 结构
 

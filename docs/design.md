@@ -42,10 +42,10 @@
 | 产品 | CLI 启动 | App 启动 | 用户级配置 | 项目级配置 |
 |---|---|---|---|---|
 | Claude Code | `claude` | 手动打开 | `~/.claude/settings.json` | `.mcp.json`、`.claude/settings.local.json`、`.claude/skills/` |
-| Codex | `codex` | `codex app` | `~/.codex/config.toml` | `.codex/config.toml` |
+| Codex | `codex` | `codex app` | `~/.codex/config.toml` | `.codex/config.toml`、`.agents/skills/` |
 | OpenCode | `opencode` | 手动打开 | `~/.config/opencode/opencode.json` | `opencode.json`、`.opencode/skills/` |
-| Qoder | `qoder` | 手动打开 | `~/.qoder/settings.json` | `.qoder/settings.local.json` |
-| Antigravity | `agy` | 手动打开 | `~/.gemini/config/mcp_config.json` | `.agents/mcp_config.json` |
+| Qoder | `qoder` | 手动打开 | `~/.qoder/settings.json` | `.qoder/settings.local.json`、`.qoder/skills/` |
+| Antigravity | `agy` | 手动打开 | `~/.gemini/config/mcp_config.json` | `.agents/mcp_config.json`、`.agents/skills/` |
 
 ### 3.1 能力边界（`adapter::apply`）
 
@@ -53,22 +53,23 @@
 
 | 能力 | Claude Code | Codex | OpenCode | Qoder | Antigravity |
 |---|---|---|---|---|---|
-| MCP | `.mcp.json` `mcpServers`（stdio/http） | `.codex/config.toml` `mcp_servers`（仅 stdio） | `opencode.json` `mcp.servers`（local/remote） | `.qoder/settings.local.json` `mcpServers` | `.agents/mcp_config.json` `mcpServers`（remote 用 `serverUrl`） |
+| MCP | `.mcp.json` `mcpServers`（stdio/http） | `.codex/config.toml` `mcp_servers`（stdio / streamable HTTP `url`） | `opencode.json` `mcp.servers`（local/remote） | `.qoder/settings.local.json` `mcpServers` | `.agents/mcp_config.json` `mcpServers`（remote 用 `serverUrl`） |
 | Provider | `.claude/settings.local.json` `env`：`ANTHROPIC_BASE_URL`、`ANTHROPIC_MODEL` | `model_provider` + `model_providers.<id>`（`base_url`、`env_key`）+ `model` | 不支持（warning），原生 `providers` 配置 | 不支持（warning），官方要求用 `/model` BYOK 向导 | 不支持（warning） |
-| Skills | 支持 `.claude/skills/` | 暂不支持 | 支持 `.opencode/skills/` | 暂不支持 | 暂不支持 |
+| Skills | `.claude/skills/` | `.agents/skills/` | `.opencode/skills/` | `.qoder/skills/` | `.agents/skills/` |
 
 补充：
 - Claude Code 若 `api_key_env` 不是 `ANTHROPIC_API_KEY` 会提示：Anthropic 客户端只认该变量。
 - 已存在同名 MCP / skill 时保留现有或跳过，不覆盖。
-- 能力判断以 `adapter/mod.rs` 的 `project_mcp` / `project_settings` / `project_skills` / `launch` 字段为准；未支持项返回 warning（或对 Codex remote MCP 返回错误）。
+- 能力判断以 `adapter/mod.rs` 的 `project_mcp` / `project_settings` / `project_skills` / `launch` 字段为准；未支持项返回 warning。
 
 ### 3.2 适配器核实来源
 
 - Claude Code：`code.claude.com/docs/en/settings`、`/mcp`（CLI 与桌面端读同一套文件）。
 - OpenCode：`opencode.ai/docs/config` + 本机 `~/.config/opencode/opencode.json`。
 - Qoder：`docs.qoder.com/cli/settings`、`/cli/mcp-reference`、`/cli/custom-models` + 本机 `~/.qoder/settings.json`。
-- Antigravity：`antigravity.google/docs/mcp` + 本机 `agy --help`、`~/.gemini/config/`。
-- Codex：本机 `~/.codex/config.toml` 结构与 `codex --help`。
+- Antigravity：`antigravity.google/docs/mcp`、`/docs/skills` + 本机 `agy --help`、`~/.gemini/config/`、`~/.agents/skills/`、项目内 `.agents/skills/`。
+- Codex：本机 `~/.codex/config.toml`（含 `url` 远程 MCP 条目）与 `codex --help`、`codex mcp add --help`；skills：`learn.chatgpt.com/docs/build-skills`（项目 `.agents/skills/`）。
+- Qoder skills：`docs.qoder.com/cli/Skills` + 本机 `~/.qoder/skills/`（项目 `.qoder/skills/`）。
 - 新增/修改适配器前必须重新核实并更新 `source` 字段。
 
 ## 4. 架构与模块
@@ -137,7 +138,7 @@ crates/
 边界 / 待验证：
 - Qoder CLI 的启动命令名 `qoder` 来自文档，本机未安装 Qoder CLI，未真机验证；本机 `cove doctor` 也会提示其不在 PATH。
 - Codex 项目级 `.codex/config.toml` 写入按官方文档与本地全局配置推断，首次真机使用值得验证。
-- Provider 写入仅 Claude Code / Codex；Skills 物化仅 Claude Code / OpenCode。
+- Provider 写入仅 Claude Code / Codex。
 - GUI 尚不能直接启动产品（需终端 `cove run`）；App 版本除 Codex 外无命令行启动方式。
 - GUI 写操作没有撤销/回滚界面（`config.toml.bak` 是唯一备份）。
 
