@@ -44,3 +44,13 @@ export interface AppState {
   bindings: Binding[];
   adapters: AdapterInfo[];
 }
+
+export interface ApplyResult {
+  files: string[];
+  warnings: string[];
+}
+
+export interface DoctorIssue {
+  severity: 'error' | 'warning';
+  message: string;
+}

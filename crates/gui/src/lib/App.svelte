@@ -78,7 +78,7 @@
             {:else if view === 'profiles'}
               <ProfilesView state={workspace} onsaved={updateWorkspace} />
             {:else}
-              <ProductsView adapters={workspace.adapters} />
+              <ProductsView state={workspace} />
             {/if}
           </div>
         {/key}

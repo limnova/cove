@@ -57,7 +57,8 @@ pub fn absolute_dir(path: &Path) -> Result<PathBuf, OpsError> {
 
 /// Add a new profile. Names are trimmed and must be unique.
 pub fn add_profile(config: &mut Config, profile: Profile) -> Result<(), OpsError> {
-    let profile = validated(profile)?;
+    let profile = normalized(profile);
+    validate_profile(&profile)?;
     if config.profiles.iter().any(|p| p.name == profile.name) {
         return Err(OpsError::DuplicateProfile(profile.name));
     }
@@ -72,7 +73,8 @@ pub fn update_profile(
     original_name: &str,
     profile: Profile,
 ) -> Result<(), OpsError> {
-    let profile = validated(profile)?;
+    let profile = normalized(profile);
+    validate_profile(&profile)?;
     let Some(index) = config.profiles.iter().position(|p| p.name == original_name) else {
         return Err(OpsError::ProfileNotFound(original_name.to_string()));
     };
@@ -128,19 +130,45 @@ pub fn unbind(config: &mut Config, dir: &Path) -> Result<(), OpsError> {
     Ok(())
 }
 
-fn validated(mut profile: Profile) -> Result<Profile, OpsError> {
+fn normalized(mut profile: Profile) -> Profile {
     profile.name = profile.name.trim().to_string();
-    if profile.name.is_empty() {
-        return Err(OpsError::EmptyName);
-    }
-
     profile.skills = profile
         .skills
         .into_iter()
         .map(|skill| skill.trim().to_string())
         .filter(|skill| !skill.is_empty())
         .collect();
+    if let Some(provider) = &mut profile.provider {
+        provider.base_url = provider.base_url.trim().to_string();
+        provider.api_key_env = provider.api_key_env.trim().to_string();
+        provider.model = provider
+            .model
+            .take()
+            .map(|model| model.trim().to_string())
+            .filter(|model| !model.is_empty());
+    }
+    for server in &mut profile.mcp {
+        server.name = server.name.trim().to_string();
+        server.command = server
+            .command
+            .take()
+            .map(|command| command.trim().to_string())
+            .filter(|command| !command.is_empty());
+        server.url = server
+            .url
+            .take()
+            .map(|url| url.trim().to_string())
+            .filter(|url| !url.is_empty());
+    }
+    profile
+}
 
+/// Validate a profile without mutating it. Used before saving and by `doctor`
+/// when config.toml was edited by hand.
+pub fn validate_profile(profile: &Profile) -> Result<(), OpsError> {
+    if profile.name.trim().is_empty() {
+        return Err(OpsError::EmptyName);
+    }
     if let Some(provider) = &profile.provider {
         if provider.base_url.trim().is_empty() {
             return Err(OpsError::InvalidProfile(
@@ -153,7 +181,6 @@ fn validated(mut profile: Profile) -> Result<Profile, OpsError> {
             ));
         }
     }
-
     for server in &profile.mcp {
         let name = server.name.trim();
         if name.is_empty() {
@@ -169,8 +196,7 @@ fn validated(mut profile: Profile) -> Result<Profile, OpsError> {
             )));
         }
     }
-
-    Ok(profile)
+    Ok(())
 }
 
 #[cfg(test)]

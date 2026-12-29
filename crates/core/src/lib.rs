@@ -3,5 +3,6 @@
 pub mod adapter;
 pub mod binding;
 pub mod config;
+pub mod doctor;
 pub mod model;
 pub mod ops;

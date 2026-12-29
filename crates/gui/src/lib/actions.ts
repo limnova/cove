@@ -1,4 +1,4 @@
-import type { AppState, McpServer, Profile, Provider } from './types';
+import type { AppState, ApplyResult, DoctorIssue, McpServer, Profile, Provider } from './types';
 import { demoState } from './demo';
 
 export interface ProfileDraft {
@@ -35,6 +35,41 @@ export function bindDirectory(path: string, profile: string): Promise<AppState> 
 
 export function unbindDirectory(path: string): Promise<AppState> {
   return call('unbind_directory', { path });
+}
+
+export async function applyProfile(product: string, edition: string): Promise<ApplyResult> {
+  if (isDesktop()) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    return await invoke<ApplyResult>('apply_profile', { product, edition });
+  }
+  return demoApply(product, edition);
+}
+
+export async function runDoctor(): Promise<DoctorIssue[]> {
+  if (isDesktop()) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    return await invoke<DoctorIssue[]>('run_doctor');
+  }
+  return [];
+}
+
+function demoApply(product: string, edition: string): ApplyResult {
+  const adapter = demo.adapters.find((a) => a.product === product && a.edition === edition);
+  if (!adapter) throw new Error(`unknown product edition ${product}/${edition}`);
+  const profile = demo.profiles[0];
+  if (!profile) throw new Error('no profile bound to this directory');
+  const files: string[] = [];
+  const warnings: string[] = [];
+  if (profile.mcp.length && adapter.projectMcp) files.push(adapter.projectMcp);
+  if (profile.provider) {
+    if (adapter.projectSettings) files.push(adapter.projectSettings);
+    else warnings.push(`${product}: provider settings are not written by Cove; configure them natively.`);
+  }
+  if (profile.skills.length) {
+    if (adapter.projectSkills) files.push(adapter.projectSkills);
+    else warnings.push(`${product}: project skills are not supported yet.`);
+  }
+  return { files, warnings };
 }
 
 /* ---- Browser demo fallback: mirrors cove_core::ops on in-memory data ---- */

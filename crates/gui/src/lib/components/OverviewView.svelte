@@ -1,10 +1,11 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import Icon from '../ui/Icon.svelte';
   import { hostOf, resolveProfile } from '../binding';
   import { productBlurb, productIds, productLabel } from '../bridge';
-  import { unbindDirectory } from '../actions';
+  import { runDoctor, unbindDirectory } from '../actions';
   import BindDialog from './BindDialog.svelte';
-  import type { AppState } from '../types';
+  import type { AppState, DoctorIssue } from '../types';
 
   let {
     state: workspace,
@@ -23,6 +24,15 @@
   let bindSeq = 0;
   let bindOpen = $state<{ key: number } | null>(null);
   let bindError = $state<string | null>(null);
+  let issues = $state<DoctorIssue[] | null>(null);
+
+  onMount(async () => {
+    try {
+      issues = await runDoctor();
+    } catch (cause) {
+      issues = [{ severity: 'error', message: cause instanceof Error ? cause.message : String(cause) }];
+    }
+  });
 
   async function unbind(path: string) {
     bindError = null;
@@ -144,6 +154,28 @@
     {:else}
       <div class="binding-empty muted">No directories bound yet.</div>
     {/each}
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-head">
+    <h2>Health</h2>
+    <span class="count eyebrow">{issues === null ? 'CHECKING' : `${issues.length} ISSUES`}</span>
+  </div>
+  <div class="health card">
+    {#if issues === null}
+      <div class="health-row muted">Checking config and local tools…</div>
+    {:else if issues.length === 0}
+      <div class="health-row ok"><Icon name="check" size={14} /> No issues detected.</div>
+    {:else}
+      {#each issues as issue, i (i)}
+        <div class="health-row">
+          <span class={{ sev: true, error: issue.severity === 'error', warn: issue.severity === 'warning' }}></span>
+          <span class="health-msg">{issue.message}</span>
+          <span class="sev-label mono">{issue.severity}</span>
+        </div>
+      {/each}
+    {/if}
   </div>
 </section>
 
@@ -407,6 +439,58 @@
   .binding-empty {
     padding: 18px 16px;
     font-size: var(--text-sm);
+  }
+
+  .health {
+    overflow: hidden;
+  }
+
+  .health-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 16px;
+    font-size: var(--text-sm);
+    color: var(--c-ink);
+  }
+
+  .health-row + .health-row {
+    border-top: 1px solid var(--c-line);
+  }
+
+  .health-row.ok {
+    color: var(--c-ok);
+  }
+
+  .health-row.muted {
+    color: var(--c-ink-2);
+  }
+
+  .sev {
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+  }
+
+  .sev.error {
+    background: var(--c-danger);
+  }
+
+  .sev.warn {
+    background: var(--c-warn);
+  }
+
+  .health-msg {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .sev-label {
+    font-size: var(--text-2xs);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--c-ink-3);
   }
 
   @media (max-width: 980px) {

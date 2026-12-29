@@ -1,16 +1,36 @@
 <script lang="ts">
   import { fly } from 'svelte/transition';
-  import { launchLine } from '../binding';
+  import { launchLine, resolveProfile } from '../binding';
   import { productBlurb, productIds, productLabel } from '../bridge';
-  import type { AdapterInfo, Edition } from '../types';
+  import { applyProfile } from '../actions';
+  import type { AppState, ApplyResult, Edition } from '../types';
 
-  let { adapters }: { adapters: AdapterInfo[] } = $props();
+  let { state: workspace }: { state: AppState } = $props();
 
+  let adapters = $derived(workspace.adapters);
   let productList = $derived(productIds(adapters));
   let selectedId = $state('');
   let currentId = $derived(productList.includes(selectedId) ? selectedId : (productList[0] ?? ''));
   let edition = $state<Edition>('cli');
   let active = $derived(adapters.find((a) => a.product === currentId && a.edition === edition) ?? null);
+  let boundProfile = $derived(resolveProfile(workspace, workspace.cwd));
+  let applying = $state(false);
+  let outcome = $state<{ key: string; result?: ApplyResult; error?: string } | null>(null);
+  let sheetKey = $derived(`${currentId}-${edition}`);
+  let shownOutcome = $derived(outcome && outcome.key === sheetKey ? outcome : null);
+
+  async function applyNow() {
+    const key = sheetKey;
+    applying = true;
+    outcome = null;
+    try {
+      outcome = { key, result: await applyProfile(currentId, edition) };
+    } catch (cause) {
+      outcome = { key, error: cause instanceof Error ? cause.message : String(cause) };
+    } finally {
+      applying = false;
+    }
+  }
 
   function withHome(path: string | null): string {
     return path ? `~/${path}` : '—';
@@ -97,6 +117,38 @@
               <span class="eyebrow">VERIFIED AGAINST</span>
               <p>{active.source}</p>
             </footer>
+
+            <div class="apply">
+              <p class="apply-text">
+                {#if boundProfile}
+                  Write profile <strong>{boundProfile.name}</strong> into this product's native files
+                  for <span class="mono">{workspace.cwd}</span>.
+                {:else}
+                  No profile is bound to <span class="mono">{workspace.cwd}</span>.
+                {/if}
+              </p>
+              <button class="btn primary" onclick={applyNow} disabled={!boundProfile || applying}>
+                {applying ? 'Applying…' : 'Apply to project'}
+              </button>
+            </div>
+
+            {#if shownOutcome?.error}
+              <div class="form-error apply-feedback" role="alert">{shownOutcome.error}</div>
+            {/if}
+            {#if shownOutcome?.result}
+              <div class="apply-feedback apply-result">
+                {#if shownOutcome.result.files.length}
+                  {#each shownOutcome.result.files as file (file)}
+                    <div class="mono ok">wrote {file}</div>
+                  {/each}
+                {:else}
+                  <div class="muted">Nothing to write for this profile.</div>
+                {/if}
+                {#each shownOutcome.result.warnings as warning (warning)}
+                  <div class="mono warn">warning: {warning}</div>
+                {/each}
+              </div>
+            {/if}
           </div>
         {/key}
       </div>
@@ -320,6 +372,49 @@
     font-size: var(--text-xs);
     color: var(--c-ink-2);
     line-height: 1.55;
+  }
+
+  .apply {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--c-line);
+  }
+
+  .apply-text {
+    font-size: var(--text-sm);
+    color: var(--c-ink-2);
+    line-height: 1.5;
+  }
+
+  .apply-text strong {
+    color: var(--c-ink);
+    font-weight: 600;
+  }
+
+  .apply-feedback {
+    margin-top: 12px;
+  }
+
+  .apply-result {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: var(--text-xs);
+    padding: 10px 12px;
+    border-radius: var(--r-sm);
+    background: var(--c-surface-2);
+  }
+
+  .apply-result .ok {
+    color: var(--c-ok);
+  }
+
+  .apply-result .warn {
+    color: var(--c-warn);
   }
 
   @media (max-width: 980px) {

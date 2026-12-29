@@ -4,9 +4,10 @@ use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
-use cove_core::adapter::{self, ADAPTERS};
+use cove_core::adapter::{self, ADAPTERS, Adapter};
 use cove_core::binding;
 use cove_core::config;
+use cove_core::doctor;
 use cove_core::model::{Config, Edition, Product, Profile, Provider};
 use cove_core::ops;
 
@@ -36,6 +37,16 @@ enum Cmd {
     Bind { path: PathBuf, profile: String },
     /// Remove the binding for a directory
     Unbind { path: PathBuf },
+    /// Write the bound profile into a product's native project config
+    Apply {
+        /// Product id: claude-code, codex, opencode, qoder, antigravity
+        product: String,
+        /// Edition: cli or app
+        #[arg(long, default_value = "cli")]
+        edition: String,
+    },
+    /// Check config health and local tool availability
+    Doctor,
     /// Apply the profile bound to the current directory and launch a product
     Run {
         /// Product id: claude-code, codex, opencode, qoder, antigravity
@@ -79,6 +90,8 @@ fn main() -> Result<()> {
         Cmd::Profile { command } => run_profile(command),
         Cmd::Bind { path, profile } => bind(&path, &profile),
         Cmd::Unbind { path } => unbind(&path),
+        Cmd::Apply { product, edition } => apply(&product, &edition),
+        Cmd::Doctor => print_doctor(),
         Cmd::Run {
             product,
             edition,
@@ -188,7 +201,41 @@ fn unbind(path: &Path) -> Result<()> {
     Ok(())
 }
 
+fn apply(product: &str, edition: &str) -> Result<()> {
+    let (_, report) = apply_current(product, edition)?;
+    if report.files.is_empty() {
+        println!("nothing to write for this profile");
+    } else {
+        for file in &report.files {
+            println!("wrote {}", file.display());
+        }
+    }
+    Ok(())
+}
+
 fn run(product: &str, edition: &str, args: &[String]) -> Result<()> {
+    let (adapter, _) = apply_current(product, edition)?;
+
+    let Some(launch) = adapter.launch else {
+        bail!(
+            "{} {} has no command-line launcher; config was applied, open the app manually",
+            adapter.product.id(),
+            adapter.edition.id()
+        );
+    };
+
+    let status = Command::new(launch.program)
+        .args(launch.args)
+        .args(args)
+        .status()
+        .with_context(|| format!("failed to launch `{}`", launch.program))?;
+    if !status.success() {
+        bail!("`{}` exited with {status}", launch.program);
+    }
+    Ok(())
+}
+
+fn apply_current(product: &str, edition: &str) -> Result<(&'static Adapter, adapter::ApplyReport)> {
     let product =
         Product::from_id(product).with_context(|| format!("unknown product `{product}`"))?;
     let edition =
@@ -209,22 +256,33 @@ fn run(product: &str, edition: &str, args: &[String]) -> Result<()> {
     for warning in &report.warnings {
         eprintln!("warning: {warning}");
     }
+    Ok((adapter, report))
+}
 
-    let Some(launch) = adapter.launch else {
-        bail!(
-            "{} {} has no command-line launcher; config was applied, open the app manually",
-            product.id(),
-            edition.id()
-        );
-    };
+fn print_doctor() -> Result<()> {
+    let cfg_path = config::default_path().context("locating config file")?;
+    let cfg = load_config(&cfg_path)?;
+    let skills_dir = cfg_path
+        .parent()
+        .map(|dir| dir.join("skills"))
+        .context("resolving skills directory")?;
 
-    let status = Command::new(launch.program)
-        .args(launch.args)
-        .args(args)
-        .status()
-        .with_context(|| format!("failed to launch `{}`", launch.program))?;
-    if !status.success() {
-        bail!("`{}` exited with {status}", launch.program);
+    let mut issues = doctor::diagnose(&cfg, &skills_dir);
+    issues.extend(doctor::missing_commands(doctor::command_available));
+
+    if issues.is_empty() {
+        println!("no issues found");
+        return Ok(());
+    }
+    for issue in &issues {
+        println!("{}: {}", issue.severity.id(), issue.message);
+    }
+    let errors = issues
+        .iter()
+        .filter(|issue| issue.severity == doctor::Severity::Error)
+        .count();
+    if errors > 0 {
+        bail!("{errors} error(s) found");
     }
     Ok(())
 }

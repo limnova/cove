@@ -4,9 +4,11 @@ use std::collections::BTreeMap;
 use std::env;
 use std::path::{Path, PathBuf};
 
-use cove_core::adapter::ADAPTERS;
+use cove_core::adapter::{self, ADAPTERS};
+use cove_core::binding;
 use cove_core::config;
-use cove_core::model::{Binding, Config, McpServer, Profile, Provider};
+use cove_core::doctor;
+use cove_core::model::{Binding, Config, Edition, McpServer, Product, Profile, Provider};
 use cove_core::ops;
 use serde::{Deserialize, Serialize};
 
@@ -111,6 +113,19 @@ struct ProfileInput {
     mcp: Vec<McpServerInput>,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ApplyResultDto {
+    files: Vec<String>,
+    warnings: Vec<String>,
+}
+
+#[derive(Serialize)]
+struct DoctorIssueDto {
+    severity: &'static str,
+    message: String,
+}
+
 fn trimmed(value: String) -> Option<String> {
     let value = value.trim();
     (!value.is_empty()).then(|| value.to_string())
@@ -180,6 +195,56 @@ fn bind_directory(path: String, profile: String) -> Result<AppStateDto, String> 
 #[tauri::command]
 fn unbind_directory(path: String) -> Result<AppStateDto, String> {
     mutate(|cfg| ops::unbind(cfg, Path::new(&path)))
+}
+
+/// Write the profile bound to the current directory into `product`'s native
+/// project files. Mirrors `cove apply`.
+#[tauri::command]
+fn apply_profile(product: String, edition: String) -> Result<ApplyResultDto, String> {
+    let product = Product::from_id(&product)
+        .ok_or_else(|| format!("unknown product `{product}`"))?;
+    let edition = Edition::from_id(&edition)
+        .ok_or_else(|| format!("unknown edition `{edition}`"))?;
+    let adapter = adapter::find(product, edition).ok_or("product edition has no adapter")?;
+
+    let (path, cfg) = load_config()?;
+    let cwd = env::current_dir().map_err(|err| err.to_string())?;
+    let profile = binding::resolve(&cfg, &cwd)
+        .ok_or_else(|| format!("no profile bound to {}", cwd.display()))?;
+    let skills_dir = path
+        .parent()
+        .map(|dir| dir.join("skills"))
+        .unwrap_or_default();
+
+    let report = adapter::apply(adapter, profile, &cwd, &skills_dir)
+        .map_err(|err| err.to_string())?;
+    Ok(ApplyResultDto {
+        files: report
+            .files
+            .iter()
+            .map(|file| file.display().to_string())
+            .collect(),
+        warnings: report.warnings,
+    })
+}
+
+/// Config health plus missing CLI commands. Mirrors `cove doctor`.
+#[tauri::command]
+fn run_doctor() -> Result<Vec<DoctorIssueDto>, String> {
+    let (path, cfg) = load_config()?;
+    let skills_dir = path
+        .parent()
+        .map(|dir| dir.join("skills"))
+        .unwrap_or_default();
+    let mut issues = doctor::diagnose(&cfg, &skills_dir);
+    issues.extend(doctor::missing_commands(doctor::command_available));
+    Ok(issues
+        .into_iter()
+        .map(|issue| DoctorIssueDto {
+            severity: issue.severity.id(),
+            message: issue.message,
+        })
+        .collect())
 }
 
 fn load_config() -> Result<(PathBuf, Config), String> {
@@ -263,7 +328,9 @@ fn main() {
             save_profile,
             delete_profile,
             bind_directory,
-            unbind_directory
+            unbind_directory,
+            apply_profile,
+            run_doctor
         ])
         .run(tauri::generate_context!())
         .expect("error while running Cove");
