@@ -2,11 +2,20 @@
   import { fly } from 'svelte/transition';
   import Icon from '../ui/Icon.svelte';
   import { hostOf } from '../binding';
-  import type { AppState, McpServer } from '../types';
+  import ProfileEditor from './ProfileEditor.svelte';
+  import type { AppState, McpServer, Profile } from '../types';
 
-  let { state: workspace }: { state: AppState } = $props();
+  let {
+    state: workspace,
+    onsaved,
+  }: {
+    state: AppState;
+    onsaved: (next: AppState) => void;
+  } = $props();
 
   let selectedName = $state('');
+  let editorSeq = 0;
+  let editing = $state<{ key: number; profile: Profile | null } | null>(null);
   let profiles = $derived(workspace.profiles);
   let selected = $derived(
     profiles.find((profile) => profile.name === selectedName) ?? profiles[0] ?? null,
@@ -19,6 +28,16 @@
     if (server.url) return server.url;
     return [server.command ?? '', ...server.args].join(' ').trim();
   }
+
+  function openEditor(profile: Profile | null) {
+    editing = { key: ++editorSeq, profile };
+  }
+
+  function handleSaved(next: AppState, name: string) {
+    editing = null;
+    if (name) selectedName = name;
+    onsaved(next);
+  }
 </script>
 
 <div class="view-head">
@@ -27,7 +46,12 @@
     <h1>Profiles</h1>
     <p class="lede">A profile bundles one provider, its MCP servers, and its skills.</p>
   </div>
-  <span class="pill mono">{workspace.profiles.length} total</span>
+  <div class="head-actions">
+    <span class="pill mono">{workspace.profiles.length} total</span>
+    <button class="btn primary sm" onclick={() => openEditor(null)}>
+      <Icon name="plus" size={13} /> New profile
+    </button>
+  </div>
 </div>
 
 <div class="split">
@@ -59,7 +83,12 @@
               <div class="eyebrow">PROFILE</div>
               <h2>{selected.name}</h2>
             </div>
-            <span class="pill accent"><Icon name="check" size={12} /> active</span>
+            <div class="detail-actions">
+              <span class="pill accent"><Icon name="check" size={12} /> active</span>
+              <button class="btn ghost sm" onclick={() => openEditor(selected)}>
+                <Icon name="pencil" size={13} /> Edit
+              </button>
+            </div>
           </header>
 
           <section class="panel card">
@@ -156,7 +185,24 @@
   </div>
 </div>
 
+{#if editing}
+  {#key editing.key}
+    <ProfileEditor
+      profile={editing.profile}
+      onclose={() => (editing = null)}
+      onsaved={handleSaved}
+    />
+  {/key}
+{/if}
+
 <style>
+  .head-actions,
+  .detail-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
   .split {
     display: grid;
     grid-template-columns: 264px minmax(0, 1fr);

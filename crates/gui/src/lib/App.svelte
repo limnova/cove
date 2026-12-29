@@ -38,6 +38,10 @@
     localStorage.setItem('cove.theme', theme);
   });
 
+  function updateWorkspace(next: AppState) {
+    workspace = next;
+  }
+
   onMount(async () => {
     try {
       workspace = await loadState();
@@ -69,9 +73,10 @@
                 state={workspace}
                 onOpenProfiles={() => navigate('profiles')}
                 onOpenProducts={() => navigate('products')}
+                onsaved={updateWorkspace}
               />
             {:else if view === 'profiles'}
-              <ProfilesView state={workspace} />
+              <ProfilesView state={workspace} onsaved={updateWorkspace} />
             {:else}
               <ProductsView adapters={workspace.adapters} />
             {/if}

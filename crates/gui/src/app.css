@@ -183,6 +183,118 @@ a:focus-visible {
   color: var(--c-accent);
 }
 
+/* Form controls */
+.input {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-sm);
+  background: var(--c-surface);
+  color: var(--c-ink);
+  font: inherit;
+  font-size: var(--text-sm);
+  transition:
+    border-color var(--t-fast) var(--e-out),
+    box-shadow var(--t-fast) var(--e-out);
+}
+
+.input::placeholder {
+  color: var(--c-ink-3);
+}
+
+.input:hover {
+  border-color: var(--c-line-2);
+}
+
+.input:focus {
+  outline: none;
+  border-color: var(--c-accent);
+  box-shadow: 0 0 0 3px var(--c-accent-soft);
+}
+
+.input.mono {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+textarea.input {
+  resize: vertical;
+  min-height: 60px;
+  line-height: 1.5;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: var(--r-sm);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    background-color var(--t-fast) var(--e-out),
+    border-color var(--t-fast) var(--e-out),
+    color var(--t-fast) var(--e-out),
+    transform 90ms var(--e-out);
+}
+
+.btn:active {
+  transform: scale(0.97);
+}
+
+.btn.primary {
+  background: var(--c-accent);
+  color: var(--c-on-accent);
+}
+
+.btn.primary:hover {
+  background: var(--c-accent-2);
+}
+
+.btn.ghost {
+  border: 1px solid var(--c-line);
+  background: var(--c-surface);
+  color: var(--c-ink);
+}
+
+.btn.ghost:hover {
+  background: var(--c-surface-2);
+  border-color: var(--c-line-2);
+}
+
+.btn.danger {
+  color: var(--c-danger);
+  border: 1px solid transparent;
+}
+
+.btn.danger:hover {
+  background: color-mix(in srgb, var(--c-danger) 10%, transparent);
+}
+
+.btn.sm {
+  height: 30px;
+  padding: 0 11px;
+  font-size: var(--text-xs);
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+  transform: none;
+}
+
+.form-error {
+  padding: 9px 12px;
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--c-danger) 10%, transparent);
+  color: var(--c-danger);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+
 /* Shared view frame */
 .view-head {
   display: flex;

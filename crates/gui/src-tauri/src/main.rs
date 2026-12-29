@@ -2,11 +2,13 @@
 
 use std::collections::BTreeMap;
 use std::env;
+use std::path::{Path, PathBuf};
 
 use cove_core::adapter::ADAPTERS;
 use cove_core::config;
-use cove_core::model::{Binding, McpServer, Profile, Provider};
-use serde::Serialize;
+use cove_core::model::{Binding, Config, McpServer, Profile, Provider};
+use cove_core::ops;
+use serde::{Deserialize, Serialize};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -72,16 +74,131 @@ struct AppStateDto {
     adapters: Vec<AdapterDto>,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ProviderInput {
+    base_url: String,
+    api_key_env: String,
+    #[serde(default)]
+    model: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct McpServerInput {
+    name: String,
+    #[serde(default)]
+    command: Option<String>,
+    #[serde(default)]
+    args: Vec<String>,
+    #[serde(default)]
+    env: BTreeMap<String, String>,
+    #[serde(default)]
+    url: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ProfileInput {
+    #[serde(default)]
+    original_name: Option<String>,
+    name: String,
+    #[serde(default)]
+    provider: Option<ProviderInput>,
+    #[serde(default)]
+    skills: Vec<String>,
+    #[serde(default)]
+    mcp: Vec<McpServerInput>,
+}
+
+fn trimmed(value: String) -> Option<String> {
+    let value = value.trim();
+    (!value.is_empty()).then(|| value.to_string())
+}
+
+impl ProviderInput {
+    fn into_provider(self) -> Provider {
+        Provider {
+            base_url: self.base_url.trim().to_string(),
+            api_key_env: self.api_key_env.trim().to_string(),
+            model: self.model.and_then(trimmed),
+        }
+    }
+}
+
+impl McpServerInput {
+    fn into_server(self) -> McpServer {
+        McpServer {
+            name: self.name.trim().to_string(),
+            command: self.command.and_then(trimmed),
+            args: self.args,
+            env: self.env,
+            url: self.url.and_then(trimmed),
+        }
+    }
+}
+
+impl ProfileInput {
+    fn into_profile(self) -> Profile {
+        Profile {
+            name: self.name,
+            provider: self.provider.map(ProviderInput::into_provider),
+            skills: self.skills,
+            mcp: self.mcp.into_iter().map(McpServerInput::into_server).collect(),
+        }
+    }
+}
+
 /// Everything the UI needs to render, read through `cove-core` so the GUI and
 /// CLI always agree on config.
 #[tauri::command]
 fn get_state() -> Result<AppStateDto, String> {
-    let config_path = config::default_path().map_err(|err| err.to_string())?;
-    let cfg = config::load(&config_path).map_err(|err| err.to_string())?;
-    let cwd = env::current_dir().map_err(|err| err.to_string())?;
+    let (path, cfg) = load_config()?;
+    build_state(&path, &cfg)
+}
 
+#[tauri::command]
+fn save_profile(input: ProfileInput) -> Result<AppStateDto, String> {
+    let original = input.original_name.clone();
+    let profile = input.into_profile();
+    mutate(|cfg| match original {
+        Some(name) => ops::update_profile(cfg, &name, profile),
+        None => ops::add_profile(cfg, profile),
+    })
+}
+
+#[tauri::command]
+fn delete_profile(name: String) -> Result<AppStateDto, String> {
+    mutate(|cfg| ops::remove_profile(cfg, &name))
+}
+
+#[tauri::command]
+fn bind_directory(path: String, profile: String) -> Result<AppStateDto, String> {
+    mutate(|cfg| ops::bind(cfg, Path::new(&path), &profile))
+}
+
+#[tauri::command]
+fn unbind_directory(path: String) -> Result<AppStateDto, String> {
+    mutate(|cfg| ops::unbind(cfg, Path::new(&path)))
+}
+
+fn load_config() -> Result<(PathBuf, Config), String> {
+    let path = config::default_path().map_err(|err| err.to_string())?;
+    let cfg = config::load(&path).map_err(|err| err.to_string())?;
+    Ok((path, cfg))
+}
+
+fn mutate(action: impl FnOnce(&mut Config) -> Result<(), ops::OpsError>) -> Result<AppStateDto, String> {
+    let (path, mut cfg) = load_config()?;
+    action(&mut cfg).map_err(|err| err.to_string())?;
+    config::save(&path, &cfg).map_err(|err| err.to_string())?;
+    build_state(&path, &cfg)
+}
+
+fn build_state(path: &Path, cfg: &Config) -> Result<AppStateDto, String> {
+    let cwd = env::current_dir().map_err(|err| err.to_string())?;
     Ok(AppStateDto {
-        config_path: config_path.display().to_string(),
+        config_path: path.display().to_string(),
         cwd: cwd.display().to_string(),
         profiles: cfg.profiles.iter().map(profile_dto).collect(),
         bindings: cfg.bindings.iter().map(binding_dto).collect(),
@@ -141,7 +258,13 @@ fn binding_dto(binding: &Binding) -> BindingDto {
 
 fn main() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![get_state])
+        .invoke_handler(tauri::generate_handler![
+            get_state,
+            save_profile,
+            delete_profile,
+            bind_directory,
+            unbind_directory
+        ])
         .run(tauri::generate_context!())
         .expect("error while running Cove");
 }

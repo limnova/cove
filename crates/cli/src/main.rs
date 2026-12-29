@@ -1,5 +1,5 @@
 use std::env;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{Context, Result, bail};
@@ -7,7 +7,8 @@ use clap::{Parser, Subcommand};
 use cove_core::adapter::{self, ADAPTERS};
 use cove_core::binding;
 use cove_core::config;
-use cove_core::model::{Binding, Config, Edition, Product, Profile, Provider};
+use cove_core::model::{Config, Edition, Product, Profile, Provider};
+use cove_core::ops;
 
 #[derive(Parser)]
 #[command(
@@ -139,9 +140,6 @@ fn run_profile(command: ProfileCommand) -> Result<()> {
             api_key_env,
             model,
         } => {
-            if cfg.profiles.iter().any(|p| p.name == name) {
-                bail!("profile `{name}` already exists");
-            }
             let provider = match (base_url, api_key_env) {
                 (Some(base_url), Some(api_key_env)) => Some(Provider {
                     base_url,
@@ -153,25 +151,18 @@ fn run_profile(command: ProfileCommand) -> Result<()> {
                     "--base-url and --api-key-env must be given together (and --model needs them)"
                 ),
             };
-            cfg.profiles.push(Profile {
+            let profile = Profile {
                 name: name.clone(),
                 provider,
                 skills: vec![],
                 mcp: vec![],
-            });
+            };
+            ops::add_profile(&mut cfg, profile)?;
             config::save(&path, &cfg)?;
             println!("added profile `{name}`");
         }
         ProfileCommand::Remove { name } => {
-            let bound = cfg.bindings.iter().any(|b| b.profile == name);
-            if bound {
-                bail!("profile `{name}` is still bound to a directory; unbind it first");
-            }
-            let before = cfg.profiles.len();
-            cfg.profiles.retain(|p| p.name != name);
-            if cfg.profiles.len() == before {
-                bail!("profile `{name}` not found");
-            }
+            ops::remove_profile(&mut cfg, &name)?;
             config::save(&path, &cfg)?;
             println!("removed profile `{name}`");
         }
@@ -182,31 +173,18 @@ fn run_profile(command: ProfileCommand) -> Result<()> {
 fn bind(path: &Path, profile: &str) -> Result<()> {
     let path_cfg = config::default_path().context("locating config file")?;
     let mut cfg = load_config(&path_cfg)?;
-    if !cfg.profiles.iter().any(|p| p.name == profile) {
-        bail!("profile `{profile}` not found; create it first with `cove profile add`");
-    }
-    let dir = absolute_dir(path)?;
-    cfg.bindings.retain(|b| b.path != dir);
-    cfg.bindings.push(Binding {
-        path: dir.clone(),
-        profile: profile.to_string(),
-    });
+    ops::bind(&mut cfg, path, profile)?;
     config::save(&path_cfg, &cfg)?;
-    println!("bound {} -> {profile}", dir.display());
+    println!("bound {} -> {profile}", ops::absolute_dir(path)?.display());
     Ok(())
 }
 
 fn unbind(path: &Path) -> Result<()> {
     let path_cfg = config::default_path().context("locating config file")?;
     let mut cfg = load_config(&path_cfg)?;
-    let dir = absolute_dir(path)?;
-    let before = cfg.bindings.len();
-    cfg.bindings.retain(|b| b.path != dir);
-    if cfg.bindings.len() == before {
-        bail!("no binding for {}", dir.display());
-    }
+    ops::unbind(&mut cfg, path)?;
     config::save(&path_cfg, &cfg)?;
-    println!("unbound {}", dir.display());
+    println!("unbound {}", ops::absolute_dir(path)?.display());
     Ok(())
 }
 
@@ -260,21 +238,4 @@ fn find_profile<'a>(cfg: &'a Config, name: &str) -> Result<&'a Profile> {
         .iter()
         .find(|p| p.name == name)
         .with_context(|| format!("profile `{name}` not found"))
-}
-
-fn absolute_dir(path: &Path) -> Result<PathBuf> {
-    let joined = if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        env::current_dir()
-            .context("reading current directory")?
-            .join(path)
-    };
-    let mut out = PathBuf::new();
-    for component in joined.components() {
-        if !matches!(component, Component::CurDir) {
-            out.push(component.as_os_str());
-        }
-    }
-    Ok(out)
 }

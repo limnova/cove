@@ -2,7 +2,7 @@
 
 按目录管理 AI 编程产品配置的轻量工具。给每个项目目录绑定一套配置（供应商、skills、MCP），在 Claude Code、Codex、OpenCode、Qoder、Antigravity 的 CLI 与 App 版本之间切换，不再全局来回改配置。
 
-> 状态：早期开发中。已完成领域模型、配置读写、目录绑定、5 个产品 × CLI/App 的原生配置适配器、CLI 的 `profile` / `bind` / `run` 命令，以及 Tauri + Svelte 的桌面界面（目前只读展示工作区、Profile 与产品适配信息）。
+> 状态：早期开发中。已完成领域模型、配置读写、目录绑定、5 个产品 × CLI/App 的原生配置适配器、CLI 的 `profile` / `bind` / `run` 命令，以及 Tauri + Svelte 的桌面界面（查看工作区、新建/编辑/删除 Profile、绑定/解绑目录）。
 
 ## 支持的产品
 
@@ -44,6 +44,8 @@ npm run dev           # 浏览器里预览（使用内置演示数据）
 npm run check         # svelte-check
 npm run build         # 前端产物到 dist/
 ```
+
+界面支持：新建/编辑/删除 Profile（Provider、MCP 服务器、Skills）、绑定/解绑目录、CLI/App 适配信息查看、明暗主题。所有写操作复用 `cove-core::ops` 的校验规则并落到同一份 `config.toml`。
 
 设计规范与动效原则见 [`crates/gui/DESIGN.md`](crates/gui/DESIGN.md)。
 

@@ -2,20 +2,36 @@
   import Icon from '../ui/Icon.svelte';
   import { hostOf, resolveProfile } from '../binding';
   import { productBlurb, productIds, productLabel } from '../bridge';
+  import { unbindDirectory } from '../actions';
+  import BindDialog from './BindDialog.svelte';
   import type { AppState } from '../types';
 
   let {
     state: workspace,
     onOpenProfiles,
     onOpenProducts,
+    onsaved,
   }: {
     state: AppState;
     onOpenProfiles: () => void;
     onOpenProducts: () => void;
+    onsaved: (next: AppState) => void;
   } = $props();
 
   let current = $derived(resolveProfile(workspace, workspace.cwd));
   let productList = $derived(productIds(workspace.adapters));
+  let bindSeq = 0;
+  let bindOpen = $state<{ key: number } | null>(null);
+  let bindError = $state<string | null>(null);
+
+  async function unbind(path: string) {
+    bindError = null;
+    try {
+      onsaved(await unbindDirectory(path));
+    } catch (cause) {
+      bindError = cause instanceof Error ? cause.message : String(cause);
+    }
+  }
 
   function editionsFor(id: string) {
     return workspace.adapters.filter((adapter) => adapter.product === id);
@@ -100,20 +116,50 @@
 <section class="section">
   <div class="section-head">
     <h2>Bindings</h2>
-    <span class="count eyebrow">{workspace.bindings.length} DIRECTORIES</span>
+    <div class="head-right">
+      <span class="count eyebrow">{workspace.bindings.length} DIRECTORIES</span>
+      <button class="btn ghost sm" onclick={() => (bindOpen = { key: ++bindSeq })}>
+        <Icon name="plus" size={12} /> Bind directory
+      </button>
+    </div>
   </div>
+  {#if bindError}
+    <div class="form-error bind-error" role="alert">{bindError}</div>
+  {/if}
   <div class="bindings card stagger" style="--i: 3">
     {#each workspace.bindings as binding (binding.path)}
       <div class="binding-row">
         <Icon name="folder" size={15} />
         <span class="mono binding-path">{binding.path}</span>
         <span class="pill">{binding.profile}</span>
+        <button
+          class="unbind"
+          aria-label={`Unbind ${binding.path}`}
+          title="Unbind"
+          onclick={() => unbind(binding.path)}
+        >
+          <Icon name="x" size={13} />
+        </button>
       </div>
     {:else}
       <div class="binding-empty muted">No directories bound yet.</div>
     {/each}
   </div>
 </section>
+
+{#if bindOpen}
+  {#key bindOpen.key}
+    <BindDialog
+      defaultPath={workspace.cwd}
+      profiles={workspace.profiles}
+      onclose={() => (bindOpen = null)}
+      onsaved={(next) => {
+        bindOpen = null;
+        onsaved(next);
+      }}
+    />
+  {/key}
+{/if}
 
 <style>
   .cwd {
@@ -290,6 +336,41 @@
 
   .count {
     font-size: var(--text-2xs);
+  }
+
+  .head-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .bind-error {
+    margin-bottom: 10px;
+  }
+
+  .unbind {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    margin-right: -4px;
+    border-radius: var(--r-sm);
+    color: var(--c-ink-3);
+    opacity: 0;
+    transition:
+      opacity var(--t-fast) var(--e-out),
+      background-color var(--t-fast) var(--e-out),
+      color var(--t-fast) var(--e-out);
+  }
+
+  .binding-row:hover .unbind,
+  .unbind:focus-visible {
+    opacity: 1;
+  }
+
+  .unbind:hover {
+    background: color-mix(in srgb, var(--c-danger) 12%, transparent);
+    color: var(--c-danger);
   }
 
   .bindings {

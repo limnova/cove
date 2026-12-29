@@ -20,7 +20,8 @@ Cove 是按目录管理多个 AI 编程产品配置的工具，支持 Claude Cod
 - `model.rs`：纯数据类型（`Product`、`Edition`、`Profile`、`Provider`、`Binding`、`Config`）和纯方法。不放 IO。
 - `config.rs`：配置文件定位、加载、保存。**所有配置文件的磁盘读写集中在这里**，其它模块不得自行 `fs::write` 配置。
 - `binding.rs`：目录到 Profile 的解析，最深匹配优先。
-- `adapters/`（待建）：每个产品一个适配器，实现统一的 `Adapter` trait；产品路径、文件格式、启动参数**只能**出现在对应适配器里。
+- `ops.rs`：配置变更业务规则（profile 增删改、重命名同步绑定、目录绑定/解绑、字段校验）。CLI 与 GUI 的写操作必须调用这里，禁止在 CLI/Tauri command 里重复实现规则。
+- `adapter/`：每个产品 × CLI/App 版本的适配器元数据与原生配置写入；产品路径、文件格式、启动参数**只能**出现在对应适配器里。
 
 ## 3. 产品与版本（重点）
 

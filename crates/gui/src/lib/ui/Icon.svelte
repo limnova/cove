@@ -40,5 +40,12 @@
     <path d="M5 12h14M13 6l6 6-6 6" />
   {:else if name === 'dot'}
     <circle cx="12" cy="12" r="3" fill="currentColor" stroke="none" />
+  {:else if name === 'plus'}
+    <path d="M12 5v14M5 12h14" />
+  {:else if name === 'x'}
+    <path d="m6 6 12 12M18 6 6 18" />
+  {:else if name === 'pencil'}
+    <path d="M4 20h4L19 9a2.1 2.1 0 0 0-3-3L5 17z" />
+    <path d="m14.5 7.5 2 2" />
   {/if}
 </svg>
