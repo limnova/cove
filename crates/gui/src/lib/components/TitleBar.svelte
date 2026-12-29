@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import type { Window } from '@tauri-apps/api/window';
+  import { t } from '../i18n.svelte';
 
   let { title }: { title: string } = $props();
 
@@ -46,14 +47,14 @@
 
   {#if desktop}
     <div class="flex h-full">
-      <button class="grid h-full w-11 place-items-center text-ink-2 transition-colors duration-120 ease-soft hover:bg-surface-2 hover:text-ink active:bg-line" aria-label="Minimize" onclick={() => withWindow((win) => win.minimize())}>
+      <button class="grid h-full w-11 place-items-center text-ink-2 transition-colors duration-120 ease-soft hover:bg-surface-2 hover:text-ink active:bg-line" aria-label={t('titlebar.minimize')} onclick={() => withWindow((win) => win.minimize())}>
         <svg width="11" height="11" viewBox="0 0 11 11" aria-hidden="true">
           <path d="M1 5.5h9" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" />
         </svg>
       </button>
       <button
         class="grid h-full w-11 place-items-center text-ink-2 transition-colors duration-120 ease-soft hover:bg-surface-2 hover:text-ink active:bg-line"
-        aria-label={maximized ? 'Restore' : 'Maximize'}
+        aria-label={maximized ? t('titlebar.restore') : t('titlebar.maximize')}
         onclick={() => withWindow((win) => win.toggleMaximize())}
       >
         {#if maximized}
@@ -67,7 +68,7 @@
           </svg>
         {/if}
       </button>
-      <button class="grid h-full w-11 place-items-center text-ink-2 transition-colors duration-120 ease-soft hover:bg-danger hover:text-on-danger active:bg-danger active:text-on-danger active:brightness-90" aria-label="Close" onclick={() => withWindow((win) => win.close())}>
+      <button class="grid h-full w-11 place-items-center text-ink-2 transition-colors duration-120 ease-soft hover:bg-danger hover:text-on-danger active:bg-danger active:text-on-danger active:brightness-90" aria-label={t('titlebar.close')} onclick={() => withWindow((win) => win.close())}>
         <svg width="11" height="11" viewBox="0 0 11 11" aria-hidden="true">
           <path d="m1.5 1.5 8 8m0-8-8 8" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" />
         </svg>

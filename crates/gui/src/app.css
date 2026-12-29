@@ -12,6 +12,8 @@
   --c-ink-3: #6b675c;
   --c-line: #ddd8ca;
   --c-line-2: #cbc5b4;
+  /* Control boundaries clear WCAG 1.4.11 (>= 3:1) on every surface. */
+  --c-control-line: #857f70;
   --c-accent: #1f5f6b;
   --c-accent-2: #164852;
   --c-accent-soft: #dfeaeb;
@@ -45,6 +47,7 @@
   --c-ink-3: #928e83;
   --c-line: #2c2d27;
   --c-line-2: #3b3c34;
+  --c-control-line: #747268;
   --c-accent: #7cc4ce;
   --c-accent-2: #9cd6de;
   --c-accent-soft: #1d3236;
@@ -73,6 +76,7 @@
   --color-ink-3: var(--c-ink-3);
   --color-line: var(--c-line);
   --color-line-2: var(--c-line-2);
+  --color-control-line: var(--c-control-line);
   --color-accent: var(--c-accent);
   --color-accent-2: var(--c-accent-2);
   --color-accent-soft: var(--c-accent-soft);
@@ -84,7 +88,7 @@
   --color-danger: var(--c-danger);
   --color-scrim: var(--c-scrim);
 
-  --font-sans: 'Instrument Sans Variable', 'Instrument Sans', 'Segoe UI', system-ui, sans-serif;
+  --font-sans: 'Instrument Sans Variable', 'Instrument Sans', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
 
   --text-2xs: 11px;
@@ -240,7 +244,7 @@
   .input {
     width: 100%;
     padding: 8px 10px;
-    border: 1px solid var(--c-line);
+    border: 1px solid var(--c-control-line);
     border-radius: var(--radius-sm);
     background: var(--c-surface);
     color: var(--c-ink);
@@ -257,7 +261,7 @@
   }
 
   .input:hover {
-    border-color: var(--c-line-2);
+    border-color: var(--c-ink-3);
   }
 
   .input:focus {
@@ -310,14 +314,14 @@
   }
 
   .btn.ghost {
-    border: 1px solid var(--c-line);
+    border: 1px solid var(--c-control-line);
     background: var(--c-surface);
     color: var(--c-ink);
   }
 
   .btn.ghost:hover {
     background: var(--c-surface-2);
-    border-color: var(--c-line-2);
+    border-color: var(--c-ink-3);
   }
 
   .btn.danger {
@@ -346,7 +350,7 @@
 
   .btn:disabled {
     opacity: 0.55;
-    cursor: default;
+    cursor: not-allowed;
     transform: none;
   }
 
@@ -382,6 +386,11 @@
     color: var(--c-danger);
   }
 
+  .icon-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
   .field {
     display: flex;
     flex-direction: column;
@@ -408,12 +417,28 @@
     line-height: 1.5;
   }
 
+  .field-error {
+    font-size: var(--text-xs);
+    color: var(--c-danger);
+    line-height: 1.5;
+  }
+
+  .input[aria-invalid='true'] {
+    border-color: var(--c-danger);
+  }
+
+  .input[aria-invalid='true']:focus {
+    border-color: var(--c-danger);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-danger) 18%, transparent);
+  }
+
   /* Switch styling for both checkbox inputs and the theme toggle. */
   .switch {
     position: relative;
     display: inline-flex;
     align-items: center;
     gap: 8px;
+    min-height: 24px;
     font-size: var(--text-xs);
     color: var(--c-ink-2);
     cursor: pointer;
@@ -436,7 +461,7 @@
     width: 30px;
     height: 18px;
     border-radius: 999px;
-    background: var(--c-line-2);
+    background: var(--c-control-line);
     transition: background-color var(--t-base) var(--e-out);
   }
 
@@ -458,6 +483,7 @@
 
   .switch input:checked + .switch-track .switch-thumb {
     transform: translateX(12px);
+    background: var(--c-on-accent);
   }
 
   .switch input:focus-visible + .switch-track {
@@ -505,6 +531,12 @@
     color: var(--c-ink);
   }
 
+  .seg.compact button {
+    height: 24px;
+    padding: 0 8px;
+    font-size: var(--text-2xs);
+  }
+
   .seg.transport {
     width: 128px;
   }
@@ -513,7 +545,7 @@
     height: 24px;
     padding: 0 8px;
     font-family: var(--font-mono);
-    font-size: 10.5px;
+    font-size: var(--text-2xs);
   }
 
   /* Toasts: transient confirmations, announced politely. */
@@ -562,6 +594,12 @@
     overflow-wrap: anywhere;
   }
 
+  /* While a dialog is open, toasts remain visible and announced but cannot take focus or clicks. */
+  :root[data-modal-open] .toast,
+  :root[data-modal-open] .toast * {
+    pointer-events: none;
+  }
+
   /* Shared view frame */
   .view-head {
     display: flex;
@@ -582,6 +620,15 @@
     color: var(--c-ink-2);
     font-size: var(--text-md);
     line-height: 1.5;
+  }
+
+  @media (max-width: 640px) {
+    .view-head {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 14px;
+      margin-bottom: 22px;
+    }
   }
 
   .section {

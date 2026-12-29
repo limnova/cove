@@ -5,11 +5,22 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Cove</title>
     <script>
-      // Apply the saved theme before first paint so the window never flashes the wrong palette.
+      // Apply saved theme and language before first paint so the window never flashes the wrong palette or locale.
       (function () {
-        var saved = localStorage.getItem('cove.theme');
-        var dark = saved === 'dark' || (saved !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
-        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+        var theme = 'light';
+        var locale = (navigator.language || '').toLowerCase().indexOf('zh') === 0 ? 'zh' : 'en';
+        try {
+          var savedTheme = localStorage.getItem('cove.theme');
+          var savedLocale = localStorage.getItem('cove.locale');
+          if (savedTheme === 'light' || savedTheme === 'dark') {
+            theme = savedTheme;
+          } else if (matchMedia('(prefers-color-scheme: dark)').matches) {
+            theme = 'dark';
+          }
+          if (savedLocale === 'en' || savedLocale === 'zh') locale = savedLocale;
+        } catch (e) {}
+        document.documentElement.dataset.theme = theme;
+        document.documentElement.lang = locale === 'zh' ? 'zh-CN' : 'en';
       })();
     </script>
   </head>

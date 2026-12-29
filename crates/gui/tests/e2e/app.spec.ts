@@ -36,6 +36,10 @@ test.describe('Cove browser demo workspace', () => {
     await expect(page.getByText(/saved snapshot for/)).toBeVisible();
 
     await page.getByRole('button', { name: 'Undo last apply' }).click();
+    const undoDialog = page.getByRole('dialog', { name: 'Undo last apply?' });
+    await expect(undoDialog).toBeVisible();
+    await expect(undoDialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await undoDialog.getByRole('button', { name: 'Undo last apply' }).click();
     await expect(page.getByText(/rolled back snapshot/)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Undo last apply' })).toHaveCount(0);
   });
@@ -61,6 +65,11 @@ test('product tiles deep-link into the matching product and history works', asyn
   await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
   await page.goForward();
   await expect(page.getByRole('heading', { name: 'Codex' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Copy user config path' }).focus();
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
+  await expect(page.locator('main')).toBeFocused();
 });
 
 test('unbinding a directory requires confirmation', async ({ page }) => {
@@ -128,4 +137,114 @@ test('profile editor guards unsaved changes and confirms deletion', async ({ pag
   await dialog.getByRole('button', { name: 'Delete profile' }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page.getByRole('tab', { name: /temp-profile/ })).toHaveCount(0);
+});
+
+test('settings dialog hosts theme, language and configuration', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Settings' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Settings' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('group', { name: 'Theme' }).locator('button[aria-pressed="true"]')).toBeFocused();
+  await expect(dialog.getByRole('button', { name: 'Copy config file path' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Copy current directory path' })).toBeVisible();
+
+  // Theme applies immediately.
+  await dialog.getByRole('group', { name: 'Theme' }).getByRole('button', { name: 'Dark' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+
+  // Language applies immediately, including the open dialog.
+  await dialog.getByRole('group', { name: 'Language' }).getByRole('button', { name: '中文' }).click();
+  const zhDialog = page.getByRole('dialog', { name: '设置' });
+  await expect(zhDialog).toBeVisible();
+  await expect(zhDialog.getByRole('heading', { name: '外观' })).toBeVisible();
+  await expect(zhDialog.getByRole('heading', { name: '配置' })).toBeVisible();
+  await zhDialog.getByRole('button', { name: '完成' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: '概览' })).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
+  await expect(page.getByRole('button', { name: '设置' })).toBeVisible();
+
+  // Both choices survive a reload.
+  await page.reload();
+  await expect(page.getByRole('heading', { name: '概览' })).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
+
+  await page.getByRole('button', { name: '设置' }).click();
+  const zhAgain = page.getByRole('dialog', { name: '设置' });
+  await zhAgain.getByRole('group', { name: '语言' }).getByRole('button', { name: 'EN' }).click();
+  const enDialog = page.getByRole('dialog', { name: 'Settings' });
+  await expect(enDialog).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await enDialog.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('profile editor reports validation errors inline and focuses the first invalid field', async ({ page }) => {
+  await page.goto('/#profiles');
+  await page.getByRole('button', { name: 'New profile' }).click();
+  const dialog = page.getByRole('dialog');
+  const nameInput = dialog.getByLabel('Profile name');
+
+  await dialog.getByRole('button', { name: 'Create profile' }).click();
+  await expect(nameInput).toBeFocused();
+  await expect(nameInput).toHaveAttribute('aria-invalid', 'true');
+  await expect(dialog.locator('#profile-name-input-error')).toHaveText('Profile name is required.');
+
+  await nameInput.fill('valid-name');
+  await dialog.getByRole('checkbox').check();
+  await dialog.getByRole('button', { name: 'Create profile' }).click();
+  await expect(dialog.locator('#provider-base-url')).toBeFocused();
+  await expect(dialog.locator('#provider-base-url')).toHaveAttribute('aria-invalid', 'true');
+  await expect(dialog.locator('#provider-api-key-error')).toHaveText('API key environment variable name is required.');
+  await expect(dialog.getByText('Fix 2 highlighted fields before saving.')).toBeVisible();
+});
+
+test('bind dialog guards unsaved input and validates the directory', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Bind directory' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('heading', { name: 'Bind directory' })).toBeVisible();
+  const input = dialog.getByPlaceholder('D:\\work\\project');
+
+  await input.fill('D:\\changed');
+  await page.keyboard.press('Escape');
+  await expect(dialog.getByRole('heading', { name: 'Discard changes?' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Keep editing' })).toBeFocused();
+  await dialog.getByRole('button', { name: 'Keep editing' }).click();
+  await expect(input).toHaveValue('D:\\changed');
+  await expect(input).toBeFocused();
+
+  await input.fill('');
+  await dialog.getByRole('button', { name: 'Bind directory' }).click();
+  await expect(input).toBeFocused();
+  await expect(input).toHaveAttribute('aria-invalid', 'true');
+  await expect(dialog.locator('#bind-directory-error')).toHaveText('Directory path is required.');
+});
+
+test('narrow viewport keeps navigation reachable without horizontal overflow', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  await expect(page.getByRole('button', { name: 'Products' })).toBeVisible();
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
+});
+
+test('reduced motion makes view transitions immediate', async ({ browser }) => {
+  const context = await browser.newContext({ reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
+  await page.getByRole('button', { name: 'Profiles' }).click();
+  const style = await page.locator('main > div').evaluate((element) => {
+    const computed = getComputedStyle(element);
+    return { opacity: computed.opacity, transform: computed.transform };
+  });
+  expect(style).toEqual({ opacity: '1', transform: 'none' });
+  await context.close();
 });
