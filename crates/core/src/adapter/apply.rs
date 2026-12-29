@@ -19,8 +19,8 @@ pub enum ApplyError {
     Write { path: PathBuf, source: io::Error },
     #[error("MCP server `{0}` must set exactly one of `command` or `url`")]
     InvalidMcp(String),
-    #[error("MCP server `{name}` is remote; {product} project config only supports stdio servers")]
-    RemoteMcpUnsupported { name: String, product: &'static str },
+    #[error("failed to back up {path}: {source}")]
+    Backup { path: PathBuf, source: io::Error },
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -41,6 +41,18 @@ pub fn apply(
     project_dir: &Path,
     skills_dir: &Path,
 ) -> Result<ApplyReport, ApplyError> {
+    apply_observed(adapter, profile, project_dir, skills_dir, &mut |_| Ok(()))
+}
+
+/// Like [`apply`], but calls `before_write` with each path just before Cove
+/// creates or overwrites it, so callers can snapshot the previous state.
+pub(crate) fn apply_observed(
+    adapter: &Adapter,
+    profile: &Profile,
+    project_dir: &Path,
+    skills_dir: &Path,
+    before_write: &mut dyn FnMut(&Path) -> Result<(), ApplyError>,
+) -> Result<ApplyReport, ApplyError> {
     let mut report = ApplyReport::default();
 
     if profile.provider.is_some()
@@ -59,13 +71,26 @@ pub fn apply(
     }
 
     match adapter.product {
-        Product::ClaudeCode => apply_claude(adapter, profile, project_dir, &mut report)?,
-        Product::Codex => apply_codex(adapter, profile, project_dir, &mut report)?,
-        Product::OpenCode => apply_opencode(adapter, profile, project_dir, &mut report)?,
-        Product::Qoder => apply_qoder(adapter, profile, project_dir, &mut report)?,
-        Product::Antigravity => apply_antigravity(adapter, profile, project_dir, &mut report)?,
+        Product::ClaudeCode => {
+            apply_claude(adapter, profile, project_dir, &mut report, before_write)?
+        }
+        Product::Codex => apply_codex(adapter, profile, project_dir, &mut report, before_write)?,
+        Product::OpenCode => {
+            apply_opencode(adapter, profile, project_dir, &mut report, before_write)?
+        }
+        Product::Qoder => apply_qoder(adapter, profile, project_dir, &mut report, before_write)?,
+        Product::Antigravity => {
+            apply_antigravity(adapter, profile, project_dir, &mut report, before_write)?
+        }
     }
-    apply_skills(adapter, profile, project_dir, skills_dir, &mut report)?;
+    apply_skills(
+        adapter,
+        profile,
+        project_dir,
+        skills_dir,
+        &mut report,
+        before_write,
+    )?;
     Ok(report)
 }
 
@@ -74,6 +99,7 @@ fn apply_claude(
     profile: &Profile,
     project_dir: &Path,
     report: &mut ApplyReport,
+    before_write: &mut dyn FnMut(&Path) -> Result<(), ApplyError>,
 ) -> Result<(), ApplyError> {
     if let Some(provider) = &profile.provider {
         let path = project_dir.join(
@@ -91,6 +117,7 @@ fn apply_claude(
         if let Some(model) = &provider.model {
             env.insert("ANTHROPIC_MODEL".into(), Value::String(model.clone()));
         }
+        before_write(&path)?;
         write_json(&path, &doc)?;
         report.files.push(path);
         if provider.api_key_env != "ANTHROPIC_API_KEY" {
@@ -109,6 +136,7 @@ fn apply_claude(
         for server in &profile.mcp {
             servers.insert(server.name.clone(), claude_mcp_entry(server)?);
         }
+        before_write(&path)?;
         write_json(&path, &doc)?;
         report.files.push(path);
     }
@@ -120,6 +148,7 @@ fn apply_codex(
     profile: &Profile,
     project_dir: &Path,
     report: &mut ApplyReport,
+    before_write: &mut dyn FnMut(&Path) -> Result<(), ApplyError>,
 ) -> Result<(), ApplyError> {
     if profile.provider.is_none() && profile.mcp.is_empty() {
         return Ok(());
@@ -150,32 +179,35 @@ fn apply_codex(
     if !profile.mcp.is_empty() {
         let servers = child_toml_table(&mut doc, "mcp_servers", &path)?;
         for server in &profile.mcp {
-            let Some(command) = &server.command else {
-                return Err(ApplyError::RemoteMcpUnsupported {
-                    name: server.name.clone(),
-                    product: "codex",
-                });
-            };
             let mut entry = toml::Table::new();
-            entry.insert("command".into(), toml::Value::String(command.clone()));
-            entry.insert(
-                "args".into(),
-                toml::Value::Array(
-                    server
-                        .args
-                        .iter()
-                        .cloned()
-                        .map(toml::Value::String)
-                        .collect(),
-                ),
-            );
-            if !server.env.is_empty() {
-                let env = server
-                    .env
-                    .iter()
-                    .map(|(k, v)| (k.clone(), toml::Value::String(v.clone())))
-                    .collect();
-                entry.insert("env".into(), toml::Value::Table(env));
+            match (&server.command, &server.url) {
+                (Some(command), None) => {
+                    entry.insert("command".into(), toml::Value::String(command.clone()));
+                    entry.insert(
+                        "args".into(),
+                        toml::Value::Array(
+                            server
+                                .args
+                                .iter()
+                                .cloned()
+                                .map(toml::Value::String)
+                                .collect(),
+                        ),
+                    );
+                    if !server.env.is_empty() {
+                        let env = server
+                            .env
+                            .iter()
+                            .map(|(k, v)| (k.clone(), toml::Value::String(v.clone())))
+                            .collect();
+                        entry.insert("env".into(), toml::Value::Table(env));
+                    }
+                }
+                // streamable HTTP server: `codex mcp add <name> --url <url>`.
+                (None, Some(url)) => {
+                    entry.insert("url".into(), toml::Value::String(url.clone()));
+                }
+                _ => return Err(ApplyError::InvalidMcp(server.name.clone())),
             }
             servers.insert(server.name.clone(), toml::Value::Table(entry));
         }
@@ -185,6 +217,7 @@ fn apply_codex(
         path: path.clone(),
         message: err.to_string(),
     })?;
+    before_write(&path)?;
     write_text(&path, &text)?;
     report.files.push(path);
     Ok(())
@@ -195,6 +228,7 @@ fn apply_opencode(
     profile: &Profile,
     project_dir: &Path,
     report: &mut ApplyReport,
+    before_write: &mut dyn FnMut(&Path) -> Result<(), ApplyError>,
 ) -> Result<(), ApplyError> {
     if profile.mcp.is_empty() {
         return Ok(());
@@ -220,6 +254,7 @@ fn apply_opencode(
         };
         servers.insert(server.name.clone(), entry);
     }
+    before_write(&path)?;
     write_json(&path, &doc)?;
     report.files.push(path);
     Ok(())
@@ -230,6 +265,7 @@ fn apply_qoder(
     profile: &Profile,
     project_dir: &Path,
     report: &mut ApplyReport,
+    before_write: &mut dyn FnMut(&Path) -> Result<(), ApplyError>,
 ) -> Result<(), ApplyError> {
     if profile.mcp.is_empty() {
         return Ok(());
@@ -250,6 +286,7 @@ fn apply_qoder(
         };
         servers.insert(server.name.clone(), entry);
     }
+    before_write(&path)?;
     write_json(&path, &doc)?;
     report.files.push(path);
     Ok(())
@@ -260,6 +297,7 @@ fn apply_antigravity(
     profile: &Profile,
     project_dir: &Path,
     report: &mut ApplyReport,
+    before_write: &mut dyn FnMut(&Path) -> Result<(), ApplyError>,
 ) -> Result<(), ApplyError> {
     if profile.mcp.is_empty() {
         return Ok(());
@@ -280,6 +318,7 @@ fn apply_antigravity(
         };
         servers.insert(server.name.clone(), entry);
     }
+    before_write(&path)?;
     write_json(&path, &doc)?;
     report.files.push(path);
     Ok(())
@@ -291,6 +330,7 @@ fn apply_skills(
     project_dir: &Path,
     skills_dir: &Path,
     report: &mut ApplyReport,
+    before_write: &mut dyn FnMut(&Path) -> Result<(), ApplyError>,
 ) -> Result<(), ApplyError> {
     let Some(rel) = adapter.project_skills else {
         return Ok(());
@@ -316,6 +356,7 @@ fn apply_skills(
         if target.symlink_metadata().is_ok() {
             continue;
         }
+        before_write(&target)?;
         if link_dir(&source, &target).is_err() {
             copy_dir(&source, &target)?;
         }

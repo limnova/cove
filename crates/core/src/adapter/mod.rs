@@ -6,6 +6,7 @@
 
 mod apply;
 
+pub(crate) use apply::apply_observed;
 pub use apply::{ApplyError, ApplyReport, apply};
 
 use crate::model::{Edition, Product};

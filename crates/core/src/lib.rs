@@ -6,3 +6,4 @@ pub mod config;
 pub mod doctor;
 pub mod model;
 pub mod ops;
+pub mod project;
