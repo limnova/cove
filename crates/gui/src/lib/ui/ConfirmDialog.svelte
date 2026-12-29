@@ -1,13 +1,14 @@
 <script lang="ts">
   import Modal from './Modal.svelte';
+  import { t } from '../i18n.svelte';
 
   let {
     title,
     message,
     detail,
     confirmLabel,
-    cancelLabel = 'Cancel',
-    busyLabel = 'Working…',
+    cancelLabel,
+    busyLabel,
     danger = false,
     busy = false,
     onconfirm,
@@ -26,7 +27,7 @@
   } = $props();
 </script>
 
-<Modal {title} {onclose} size="sm">
+<Modal {title} {onclose} {busy} size="sm">
   <p class="text-base leading-[1.55] text-ink">{message}</p>
   {#if detail}
     <p class="mt-2 text-sm leading-[1.55] text-ink-2 [overflow-wrap:anywhere]">{detail}</p>
@@ -35,15 +36,16 @@
   {#snippet footer()}
     <span class="flex-1"></span>
     <button type="button" class="btn ghost" onclick={onclose} disabled={busy} data-autofocus>
-      {cancelLabel}
+      {cancelLabel ?? t('common.cancel')}
     </button>
     <button
       type="button"
       class="btn {danger ? 'danger-solid' : 'primary'}"
       onclick={onconfirm}
       disabled={busy}
+      aria-busy={busy ? 'true' : undefined}
     >
-      {busy ? busyLabel : confirmLabel}
+      {busy ? (busyLabel ?? t('common.working')) : confirmLabel}
     </button>
   {/snippet}
 </Modal>

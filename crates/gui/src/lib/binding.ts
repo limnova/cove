@@ -36,7 +36,6 @@ export function hostOf(url: string | undefined | null): string {
   }
 }
 
-export function launchLine(launch: { program: string; args: string[] } | null): string {
-  if (!launch) return 'Launch from the app';
+export function launchLine(launch: { program: string; args: string[] }): string {
   return [launch.program, ...launch.args].join(' ');
 }

@@ -2,6 +2,8 @@
   import { onMount, tick } from 'svelte';
   import { fly } from 'svelte/transition';
   import { loadState } from './bridge';
+  import { motionMs } from './motion';
+  import { t } from './i18n.svelte';
   import type { AppState } from './types';
   import Sidebar from './components/Sidebar.svelte';
   import TitleBar from './components/TitleBar.svelte';
@@ -9,15 +11,16 @@
   import ProfilesView from './components/ProfilesView.svelte';
   import ProductsView from './components/ProductsView.svelte';
   import Toasts from './ui/Toasts.svelte';
+  import SettingsDialog from './components/SettingsDialog.svelte';
 
   type View = 'overview' | 'profiles' | 'products';
   type Theme = 'light' | 'dark';
 
-  const VIEW_TITLES: Record<View, string> = {
-    overview: 'Overview',
-    profiles: 'Profiles',
-    products: 'Products',
-  };
+  const viewTitles = $derived<Record<View, string>>({
+    overview: t('nav.overview'),
+    profiles: t('nav.profiles'),
+    products: t('nav.products'),
+  });
 
   const initial = readLocation();
   let view = $state<View>(initial.view);
@@ -26,6 +29,7 @@
   let workspace = $state<AppState | null>(null);
   let loadError = $state<string | null>(null);
   let loading = $state(true);
+  let settingsOpen = $state(false);
   let main = $state<HTMLElement | null>(null);
   let viewKey = $derived(view === 'products' ? `products:${productFocus}` : view);
 
@@ -57,8 +61,10 @@
 
   function syncFromLocation() {
     const next = readLocation();
+    const changed = next.view !== view || next.product !== productFocus;
     view = next.view;
     productFocus = next.product;
+    if (changed) void focusMain();
   }
 
   function readTheme(): Theme {
@@ -73,7 +79,7 @@
   });
 
   $effect(() => {
-    document.title = `Cove — ${VIEW_TITLES[view]}`;
+    document.title = `Cove — ${viewTitles[view]}`;
   });
 
   function updateWorkspace(next: AppState) {
@@ -104,28 +110,26 @@
 </script>
 
 <div class="flex h-screen flex-col">
-  <TitleBar title={VIEW_TITLES[view]} />
+  <TitleBar title={viewTitles[view]} />
   <div class="grid min-h-0 flex-1 grid-cols-[228px_minmax(0,1fr)] max-[760px]:grid-cols-1 max-[760px]:grid-rows-[auto_minmax(0,1fr)]">
     <Sidebar
       {view}
-      {theme}
-      configPath={workspace?.configPath ?? '…'}
       onNavigate={(next) => navigate(next)}
-      onToggleTheme={() => (theme = theme === 'light' ? 'dark' : 'light')}
+      onOpenSettings={() => (settingsOpen = true)}
     />
 
     <main class="min-w-0 overflow-y-auto px-10 pt-[34px] pb-12 focus:outline-none max-[760px]:px-[18px] max-[760px]:pt-6 max-[760px]:pb-9" bind:this={main} tabindex="-1">
       {#if loadError}
         <div class="mx-auto my-12 flex max-w-[560px] items-center justify-between gap-4 rounded-md border border-danger bg-surface px-[18px] py-4 text-sm text-danger" role="alert">
           <div>
-            <strong>Could not load workspace</strong>
+            <strong>{t('app.loadError')}</strong>
             <p class="mt-0.5 text-ink-2 [overflow-wrap:anywhere]">{loadError}</p>
           </div>
-          <button class="btn ghost sm" onclick={() => void load()}>Try again</button>
+          <button class="btn ghost sm" onclick={() => void load()}>{t('app.retry')}</button>
         </div>
       {:else if workspace}
         {#key viewKey}
-          <div class="mx-auto max-w-[980px]" in:fly={{ y: 10, duration: 240 }}>
+          <div class="mx-auto w-full max-w-[1200px] 2xl:max-w-[1440px]" in:fly={{ y: 10, duration: motionMs(240) }}>
             {#if view === 'overview'}
               <OverviewView
                 state={workspace}
@@ -137,17 +141,32 @@
             {:else if view === 'profiles'}
               <ProfilesView state={workspace} onsaved={updateWorkspace} />
             {:else}
-              <ProductsView state={workspace} focusProduct={productFocus} onsaved={updateWorkspace} />
+              <ProductsView
+                state={workspace}
+                focusProduct={productFocus}
+                onsaved={updateWorkspace}
+                onOpenProfiles={() => navigate('profiles')}
+              />
             {/if}
           </div>
         {/key}
       {:else if loading}
-        <div class="grid h-[60vh] place-items-center" role="status" aria-label="Loading workspace">
+        <div class="grid h-[60vh] place-items-center" role="status" aria-label={t('app.loading')}>
           <span class="loading-mark"></span>
         </div>
       {/if}
     </main>
   </div>
   <Toasts />
+
+  {#if settingsOpen}
+    <SettingsDialog
+      {theme}
+      configPath={workspace?.configPath ?? '…'}
+      cwd={workspace?.cwd ?? '…'}
+      onSetTheme={(next) => (theme = next)}
+      onclose={() => (settingsOpen = false)}
+    />
+  {/if}
 </div>
 

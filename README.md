@@ -50,9 +50,9 @@ npm run check         # svelte-check
 npm run build         # 前端产物到 dist/
 ```
 
-界面支持：新建/编辑/删除 Profile（Provider、MCP 服务器、Skills）、绑定/解绑目录、把当前 Profile 写入产品原生项目配置（Products 页，写前自动快照）、在新终端窗口启动产品（Launch）、撤销上次 Apply（Undo last apply）、健康检查（Overview 页）、CLI/App 适配信息查看、明暗主题。所有写操作复用 `cove-core::ops`、`cove-core::project` 与 `cove-core::adapter`，与 CLI 落到同一份配置。
+界面支持：新建/编辑/删除 Profile（Provider、MCP 服务器、Skills）、绑定/解绑目录、把当前 Profile 写入产品原生项目配置（Products 页，写前自动快照）、在新终端窗口启动产品（Launch）、撤销上次 Apply（Undo last apply）、健康检查（Overview 页）、CLI/App 适配信息查看、设置弹窗（主题、语言、配置文件与当前目录）。所有写操作复用 `cove-core::ops`、`cove-core::project` 与 `cove-core::adapter`，与 CLI 落到同一份配置。
 
-交互遵循常见桌面范式：Overview 的产品卡片直达对应产品（`#products/<id>`，支持前进/后退），删除、解绑等破坏性操作先确认，编辑未保存关闭时提示放弃，操作成功以 Toast 反馈，弹窗支持焦点循环、Esc 关闭并恢复焦点。详情见 [`crates/gui/DESIGN.md`](crates/gui/DESIGN.md)。
+界面支持中英文（跟随系统语言，可在设置中切换）。交互遵循常见桌面范式：Overview 的产品卡片直达对应产品（`#products/<id>`，支持前进/后退），删除、解绑等破坏性操作先确认，编辑未保存关闭时提示放弃，操作成功以 Toast 反馈，弹窗支持焦点循环、Esc 关闭并恢复焦点。详情见 [`crates/gui/DESIGN.md`](crates/gui/DESIGN.md)。
 
 设计规范与动效原则见 [`crates/gui/DESIGN.md`](crates/gui/DESIGN.md)。
 

@@ -1,20 +1,16 @@
 import type { AppState } from './types';
 import { demoState } from './demo';
 
-const PRODUCT_META: Record<string, { label: string; blurb: string }> = {
-  'claude-code': { label: 'Claude Code', blurb: 'Anthropic terminal agent' },
-  codex: { label: 'Codex', blurb: 'OpenAI coding agent' },
-  opencode: { label: 'OpenCode', blurb: 'Open-source coding agent' },
-  qoder: { label: 'Qoder', blurb: 'Agentic IDE' },
-  antigravity: { label: 'Antigravity', blurb: 'Agent-first IDE' },
+const PRODUCT_LABELS: Record<string, string> = {
+  'claude-code': 'Claude Code',
+  codex: 'Codex',
+  opencode: 'OpenCode',
+  qoder: 'Qoder',
+  antigravity: 'Antigravity',
 };
 
 export function productLabel(id: string): string {
-  return PRODUCT_META[id]?.label ?? id;
-}
-
-export function productBlurb(id: string): string {
-  return PRODUCT_META[id]?.blurb ?? '';
+  return PRODUCT_LABELS[id] ?? id;
 }
 
 export function productIds(adapters: AppState['adapters']): string[] {
