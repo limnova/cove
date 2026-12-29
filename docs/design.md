@@ -35,6 +35,8 @@
 
 **Skills 库**：`<config dir>/skills/<name>/SKILL.md`，Profile 里按名称引用；应用到项目时由适配器链接（失败则复制）到该产品的项目 skills 目录。
 
+**Apply 快照**：`project::apply_to_project` 在每次写入前把被触及的原生文件快照到 `<config dir>/backups/<项目路径 FNV-1a 键>/<id>/`（`manifest.json` + `files/`），记录每个路径原本是文件还是不存在；每个项目保留最近 10 份。`project::rollback_last` 恢复最近一份（原文件还原内容、新建文件/链接删除）并消费该快照。回滚只覆盖快照记录过的路径，不触碰项目其他文件。
+
 ## 3. 产品适配器
 
 每个产品 × 版本一条静态 `Adapter` 记录（`crates/core/src/adapter/mod.rs`），路径与 `source` 字段记录核实来源；写入逻辑在 `adapter/apply.rs`。
@@ -81,7 +83,9 @@ crates/
 │   ├── config.rs         配置定位、加载、原子保存 + 备份
 │   ├── binding.rs        目录 → Profile 解析（最深优先）
 │   ├── ops.rs            配置变更规则（唯一业务写入口）
-│   ├── doctor.rs         只读健康检查（diagnose 纯函数 + PATH 检查）
+│   ├── project.rs        项目级 apply 编排（写前快照）与回滚
+│   ├── launch.rs         GUI 在新终端窗口启动产品的命令描述
+│   ├── doctor.rs         只读健康检查（diagnose 纯函数 + 环境/PATH/原生配置检查）
 │   └── adapter/          适配器元数据 + 原生配置写入
 ├── cli/                  `cove` 命令（clap），只调用 core
 └── gui/                  Tauri v2 + Svelte 5
@@ -119,36 +123,45 @@ crates/
 | `cove status` | 显示配置路径与当前目录命中的 profile |
 | `cove profile list/show/add/remove` | profile 管理（`add` 可带 `--base-url --api-key-env --model`；细节字段直接编辑 config.toml 或 GUI） |
 | `cove bind <path> <profile>` / `unbind <path>` | 目录绑定管理 |
-| `cove apply <product> [--edition]` | 写入原生项目配置，不启动；输出写入文件 |
-| `cove run <product> [--edition] [-- args...]` | 先 apply，再启动产品；`--` 后参数透传；无启动命令的版本提示手动打开 |
+| `cove apply <product> [--edition]` | 写入原生项目配置，写前自动保存快照；输出写入文件与快照 id |
+| `cove run <product> [--edition] [-- args...]` | 先 apply（含快照），再启动产品；`--` 后参数透传；无启动命令的版本提示手动打开 |
+| `cove rollback [--list]` | 恢复当前目录最近一次 apply 触及的文件并消费该快照；`--list` 只列出快照 |
 | `cove doctor` | 健康检查；有 error 时退出码非 0 |
 
 ### GUI（`crates/gui/`）
 
-- 视图：Overview（当前 profile、产品卡、绑定列表、健康检查）、Profiles（列表 + 详情 + 新建/编辑/删除弹窗）、Products（适配信息 + CLI/App 切换 + Apply to project）。
-- Tauri 命令（`src-tauri/src/main.rs`）：`get_state`、`save_profile`、`delete_profile`、`bind_directory`、`unbind_directory`、`apply_profile`、`run_doctor`；每次写操作后返回最新完整状态。
-- 浏览器预览（`npm run dev`）没有 Tauri 时走 `src/lib/actions.ts` 的内存演示数据（`demo.ts`），行为与 core 规则保持一致。
+- 视图：Overview（当前 profile、产品卡、绑定列表、健康检查）、Profiles（列表 + 详情 + 新建/编辑/删除弹窗）、Products（适配信息 + CLI/App 切换 + Apply to project + Launch + Undo last apply 与快照信息）。
+- 启动产品：GUI 复用 `project::apply_to_project` 先写入配置，再用 `launch::terminal_command` 打开新终端窗口运行产品（Windows 优先 `wt`，否则 `cmd /C start ... cmd /K`；Unix 依次尝试 `x-terminal-emulator` / `gnome-terminal` / `konsole`）。产品 CLI 不在 PATH 或该版本没有启动命令时明确报错/禁用按钮。
+- Tauri 命令（`src-tauri/src/main.rs`）：`get_state`、`save_profile`、`delete_profile`、`bind_directory`、`unbind_directory`、`apply_profile`、`launch_product`、`rollback_project`、`list_snapshots`、`run_doctor`；每次写操作后返回最新完整状态。
+- 浏览器预览（`npm run dev`）没有 Tauri 时走 `src/lib/actions.ts` 的内存演示数据（`demo.ts`），行为与 core 规则保持一致（含内存快照与回滚）。
 - 窗口：无系统标题栏（`decorations: false`），自定义可拖动顶栏（`TitleBar.svelte`），权限在 `src-tauri/capabilities/default.json`。
 - 视觉与动效：见 [`crates/gui/DESIGN.md`](../crates/gui/DESIGN.md)（配色、字体阶梯、间距、迪士尼原则转译的时长与缓动、减少动效支持）。
 
 ## 6. 当前状态与已知边界
 
 已完成：
-- core 模型 / 配置 / 绑定 / ops / doctor / 5 产品 × 2 版本适配器
-- CLI 全部命令
-- GUI 上述视图与增删改、apply、健康检查、明暗主题、自定义标题栏
+- core 模型 / 配置（带 schema 版本）/ 绑定 / ops / doctor / 5 产品 × 2 版本适配器
+- 项目级 apply 快照与回滚（每项目保留最近 10 份）；GUI 与 CLI 共用 `project.rs`
+- CLI 全部命令（含 `rollback`）
+- GUI 上述视图与增删改、apply、启动、回滚、健康检查、明暗主题、自定义标题栏
+- 适配器补齐：Codex 远程 MCP（`url`）、Codex / Qoder / Antigravity 的 skills 物化
+- doctor：配置版本、密钥环境变量存在性、绑定目录下原生配置可解析性
+- 测试：core 单元 + `crates/core/tests/project_flow.rs` 集成流程；GUI Playwright 端到端（浏览器演示模式）
+- 分发：`scripts/check-versions.mjs` 校验版本一致；Windows 打包目标 NSIS/MSI（`tauri.windows.conf.json`）
 
 边界 / 待验证：
 - Qoder CLI 的启动命令名 `qoder` 来自文档，本机未安装 Qoder CLI，未真机验证；本机 `cove doctor` 也会提示其不在 PATH。
 - Codex 项目级 `.codex/config.toml` 写入按官方文档与本地全局配置推断，首次真机使用值得验证。
+- Codex 远程 MCP 仅写 `url`，`bearer_token_env_var` 等认证字段需用户手写或后续扩展到 MCP 模型。
 - Provider 写入仅 Claude Code / Codex。
-- GUI 尚不能直接启动产品（需终端 `cove run`）；App 版本除 Codex 外无命令行启动方式。
-- GUI 写操作没有撤销/回滚界面（`config.toml.bak` 是唯一备份）。
+- App 版本除 Codex 外没有命令行启动方式，GUI 的 Launch 按钮对这些版本禁用，提示手动打开。
+- 回滚是单步消费语义（恢复最近一份快照并删除它）；快照不随项目目录删除而自动清理。
+- macOS / Linux 打包与签名尚未配置；Unix 终端启动未在 macOS 默认 Terminal 上适配。
 
 ## 7. 路线图（待办）
 
-1. GUI「启动产品 / 在终端运行」与 apply 结果的回滚、备份恢复。
-2. 适配器补齐：Codex skills、Qoder / Antigravity 的 skills、Codex remote MCP。
-3. `cove doctor` 更多检查（配置格式迁移、密钥环境变量是否存在）。
-4. GUI 端到端测试（Tauri command 集成测试 / Playwright）。
-5. macOS / Linux 分发；Windows 优先。
+1. macOS / Linux 打包与签名流程；macOS 终端启动适配。
+2. Skills 库的管理界面（导入、编辑、删除 `<config dir>/skills`）。
+3. MCP 认证字段扩展（如 Codex `bearer_token_env_var`、remote headers）。
+4. 用户级配置写入（当前只写项目级原生文件）。
+5. 更多 doctor 检查（如绑定目录不是 git 仓库的提示）。
