@@ -4,6 +4,7 @@
   import { loadState } from './bridge';
   import type { AppState } from './types';
   import Sidebar from './components/Sidebar.svelte';
+  import TitleBar from './components/TitleBar.svelte';
   import OverviewView from './components/OverviewView.svelte';
   import ProfilesView from './components/ProfilesView.svelte';
   import ProductsView from './components/ProductsView.svelte';
@@ -46,47 +47,57 @@
   });
 </script>
 
-<div class="shell">
-  <Sidebar
-    {view}
-    {theme}
-    configPath={workspace?.configPath ?? '…'}
-    onNavigate={navigate}
-    onToggleTheme={() => (theme = theme === 'light' ? 'dark' : 'light')}
-  />
+<div class="frame">
+  <TitleBar />
+  <div class="shell">
+    <Sidebar
+      {view}
+      {theme}
+      configPath={workspace?.configPath ?? '…'}
+      onNavigate={navigate}
+      onToggleTheme={() => (theme = theme === 'light' ? 'dark' : 'light')}
+    />
 
-  <main class="main">
-    {#if error}
-      <div class="notice" role="alert">Could not load workspace: {error}</div>
-    {:else if workspace}
-      {#key view}
-        <div class="view" in:fly={{ y: 10, duration: 240 }}>
-          {#if view === 'overview'}
-            <OverviewView
-              state={workspace}
-              onOpenProfiles={() => navigate('profiles')}
-              onOpenProducts={() => navigate('products')}
-            />
-          {:else if view === 'profiles'}
-            <ProfilesView state={workspace} />
-          {:else}
-            <ProductsView adapters={workspace.adapters} />
-          {/if}
+    <main class="main">
+      {#if error}
+        <div class="notice" role="alert">Could not load workspace: {error}</div>
+      {:else if workspace}
+        {#key view}
+          <div class="view" in:fly={{ y: 10, duration: 240 }}>
+            {#if view === 'overview'}
+              <OverviewView
+                state={workspace}
+                onOpenProfiles={() => navigate('profiles')}
+                onOpenProducts={() => navigate('products')}
+              />
+            {:else if view === 'profiles'}
+              <ProfilesView state={workspace} />
+            {:else}
+              <ProductsView adapters={workspace.adapters} />
+            {/if}
+          </div>
+        {/key}
+      {:else}
+        <div class="loading" aria-label="Loading">
+          <span class="loading-mark"></span>
         </div>
-      {/key}
-    {:else}
-      <div class="loading" aria-label="Loading">
-        <span class="loading-mark"></span>
-      </div>
-    {/if}
-  </main>
+      {/if}
+    </main>
+  </div>
 </div>
 
 <style>
+  .frame {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+  }
+
   .shell {
+    flex: 1;
+    min-height: 0;
     display: grid;
     grid-template-columns: 228px minmax(0, 1fr);
-    height: 100vh;
   }
 
   .main {
