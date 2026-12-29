@@ -69,6 +69,10 @@ impl Edition {
 /// The whole persisted state in `config.toml`.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Config {
+    /// Schema version. `0` means a file written before versions were recorded;
+    /// `config::save` stamps `config::CURRENT_VERSION`.
+    #[serde(default)]
+    pub version: u32,
     #[serde(default)]
     pub profiles: Vec<Profile>,
     #[serde(default)]

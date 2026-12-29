@@ -1,9 +1,10 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { fly } from 'svelte/transition';
   import { launchLine, resolveProfile } from '../binding';
   import { productBlurb, productIds, productLabel } from '../bridge';
-  import { applyProfile } from '../actions';
-  import type { AppState, ApplyResult, Edition } from '../types';
+  import { applyProfile, launchProduct, listSnapshots, rollbackProject } from '../actions';
+  import type { AppState, ApplyResult, Edition, RollbackResult, SnapshotInfo } from '../types';
 
   let { state: workspace }: { state: AppState } = $props();
 
@@ -15,21 +16,77 @@
   let active = $derived(adapters.find((a) => a.product === currentId && a.edition === edition) ?? null);
   let boundProfile = $derived(resolveProfile(workspace, workspace.cwd));
   let applying = $state(false);
-  let outcome = $state<{ key: string; result?: ApplyResult; error?: string } | null>(null);
+  let launching = $state(false);
+  let rolling = $state(false);
+  let snapshots = $state<SnapshotInfo[]>([]);
+  let outcome = $state<{ key: string; result?: ApplyResult; error?: string; launched?: boolean } | null>(null);
+  let rollback = $state<{ key: string; result?: RollbackResult; error?: string } | null>(null);
   let sheetKey = $derived(`${currentId}-${edition}`);
   let shownOutcome = $derived(outcome && outcome.key === sheetKey ? outcome : null);
+  let shownRollback = $derived(rollback && rollback.key === sheetKey ? rollback : null);
+  let lastSnapshot = $derived(snapshots.length ? snapshots[snapshots.length - 1] : null);
+
+  onMount(refreshSnapshots);
+
+  async function refreshSnapshots() {
+    try {
+      snapshots = await listSnapshots();
+    } catch {
+      snapshots = [];
+    }
+  }
+
+  function message(cause: unknown): string {
+    return cause instanceof Error ? cause.message : String(cause);
+  }
 
   async function applyNow() {
     const key = sheetKey;
     applying = true;
     outcome = null;
+    rollback = null;
     try {
       outcome = { key, result: await applyProfile(currentId, edition) };
+      await refreshSnapshots();
     } catch (cause) {
-      outcome = { key, error: cause instanceof Error ? cause.message : String(cause) };
+      outcome = { key, error: message(cause) };
     } finally {
       applying = false;
     }
+  }
+
+  async function launchNow() {
+    const key = sheetKey;
+    launching = true;
+    outcome = null;
+    rollback = null;
+    try {
+      outcome = { key, result: await launchProduct(currentId, edition), launched: true };
+      await refreshSnapshots();
+    } catch (cause) {
+      outcome = { key, error: message(cause) };
+    } finally {
+      launching = false;
+    }
+  }
+
+  async function undoNow() {
+    const key = sheetKey;
+    rolling = true;
+    rollback = null;
+    outcome = null;
+    try {
+      rollback = { key, result: await rollbackProject() };
+      await refreshSnapshots();
+    } catch (cause) {
+      rollback = { key, error: message(cause) };
+    } finally {
+      rolling = false;
+    }
+  }
+
+  function formatTime(ms: number): string {
+    return new Date(ms).toLocaleString();
   }
 
   function withHome(path: string | null): string {
@@ -127,15 +184,32 @@
                   No profile is bound to <span class="mono">{workspace.cwd}</span>.
                 {/if}
               </p>
-              <button class="btn primary" onclick={applyNow} disabled={!boundProfile || applying}>
-                {applying ? 'Applying…' : 'Apply to project'}
-              </button>
+              <div class="actions">
+                <button
+                  class="btn ghost"
+                  onclick={launchNow}
+                  disabled={!boundProfile || !active.launch || applying || launching}
+                  title={active.launch ? `Open ${launchLine(active.launch)} in a new terminal` : 'Open this app manually'}
+                >
+                  {launching ? 'Launching…' : 'Launch'}
+                </button>
+                <button
+                  class="btn primary"
+                  onclick={applyNow}
+                  disabled={!boundProfile || applying || launching}
+                >
+                  {applying ? 'Applying…' : 'Apply to project'}
+                </button>
+              </div>
             </div>
 
             {#if shownOutcome?.error}
               <div class="form-error apply-feedback" role="alert">{shownOutcome.error}</div>
             {/if}
             {#if shownOutcome?.result}
+              {#if shownOutcome.launched && active.launch}
+                <div class="apply-feedback mono ok">launched {launchLine(active.launch)} in a new terminal</div>
+              {/if}
               <div class="apply-feedback apply-result">
                 {#if shownOutcome.result.files.length}
                   {#each shownOutcome.result.files as file (file)}
@@ -146,6 +220,36 @@
                 {/if}
                 {#each shownOutcome.result.warnings as warning (warning)}
                   <div class="mono warn">warning: {warning}</div>
+                {/each}
+              </div>
+            {/if}
+
+            {#if lastSnapshot}
+              <div class="undo">
+                <p class="undo-text">
+                  {snapshots.length} saved {snapshots.length === 1 ? 'snapshot' : 'snapshots'} for
+                  <span class="mono">{workspace.cwd}</span>. Last: {lastSnapshot.profile}
+                  <span class="dot">·</span> {formatTime(lastSnapshot.createdAtMs)}
+                </p>
+                <button class="btn ghost" onclick={undoNow} disabled={rolling || applying || launching}>
+                  {rolling ? 'Restoring…' : 'Undo last apply'}
+                </button>
+              </div>
+            {/if}
+
+            {#if shownRollback?.error}
+              <div class="form-error apply-feedback" role="alert">{shownRollback.error}</div>
+            {/if}
+            {#if shownRollback?.result}
+              <div class="apply-feedback apply-result">
+                <div class="mono ok">
+                  rolled back snapshot {shownRollback.result.snapshotId} (profile {shownRollback.result.profile})
+                </div>
+                {#each shownRollback.result.restored as file (file)}
+                  <div class="mono muted">restored {file}</div>
+                {/each}
+                {#each shownRollback.result.removed as file (file)}
+                  <div class="mono muted">removed {file}</div>
                 {/each}
               </div>
             {/if}
@@ -395,8 +499,46 @@
     font-weight: 600;
   }
 
+  .actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
   .apply-feedback {
     margin-top: 12px;
+  }
+
+  .apply-feedback.ok {
+    color: var(--c-ok);
+  }
+
+  .undo {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--c-line);
+  }
+
+  .undo-text {
+    font-size: var(--text-xs);
+    color: var(--c-ink-2);
+    line-height: 1.55;
+  }
+
+  .dot {
+    color: var(--c-ink-3);
+  }
+
+  @media (max-width: 640px) {
+    .apply,
+    .undo {
+      flex-direction: column;
+      align-items: flex-start;
+    }
   }
 
   .apply-result {

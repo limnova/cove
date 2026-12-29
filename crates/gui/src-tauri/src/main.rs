@@ -8,8 +8,10 @@ use cove_core::adapter::{self, ADAPTERS};
 use cove_core::binding;
 use cove_core::config;
 use cove_core::doctor;
+use cove_core::launch;
 use cove_core::model::{Binding, Config, Edition, McpServer, Product, Profile, Provider};
 use cove_core::ops;
+use cove_core::project;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize)]
@@ -118,6 +120,28 @@ struct ProfileInput {
 struct ApplyResultDto {
     files: Vec<String>,
     warnings: Vec<String>,
+    snapshot_id: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SnapshotDto {
+    id: String,
+    created_at_ms: u64,
+    product: String,
+    edition: String,
+    profile: String,
+    files: Vec<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RollbackResultDto {
+    snapshot_id: String,
+    profile: String,
+    product: String,
+    restored: Vec<String>,
+    removed: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -201,43 +225,146 @@ fn unbind_directory(path: String) -> Result<AppStateDto, String> {
 /// project files. Mirrors `cove apply`.
 #[tauri::command]
 fn apply_profile(product: String, edition: String) -> Result<ApplyResultDto, String> {
-    let product = Product::from_id(&product)
+    let (adapter, path, cwd, profile) = resolve_target(&product, &edition)?;
+    let outcome = project::apply_to_project(
+        adapter,
+        &profile,
+        &cwd,
+        &skills_dir(&path),
+        &backups_dir(&path),
+    )
+    .map_err(|err| err.to_string())?;
+    Ok(apply_dto(outcome))
+}
+
+/// Apply the bound profile and open the product in a new terminal window.
+#[tauri::command]
+fn launch_product(product: String, edition: String) -> Result<ApplyResultDto, String> {
+    let (adapter, path, cwd, profile) = resolve_target(&product, &edition)?;
+    let launcher = adapter.launch.ok_or_else(|| {
+        format!(
+            "{} {} has no command-line launcher; open the app manually",
+            adapter.product.id(),
+            adapter.edition.id()
+        )
+    })?;
+    if !doctor::command_available(launcher.program) {
+        return Err(format!(
+            "command `{}` was not found on PATH; install it first",
+            launcher.program
+        ));
+    }
+    let outcome = project::apply_to_project(
+        adapter,
+        &profile,
+        &cwd,
+        &skills_dir(&path),
+        &backups_dir(&path),
+    )
+    .map_err(|err| err.to_string())?;
+    let command = launch::terminal_command(&cwd, launcher, doctor::command_available)
+        .map_err(|err| err.to_string())?;
+    std::process::Command::new(&command.program)
+        .args(&command.args)
+        .current_dir(&command.cwd)
+        .spawn()
+        .map_err(|err| format!("failed to launch `{}`: {err}", command.program))?;
+    Ok(apply_dto(outcome))
+}
+
+/// Restore the files touched by the last apply in the current directory.
+#[tauri::command]
+fn rollback_project() -> Result<RollbackResultDto, String> {
+    let (path, _) = load_config()?;
+    let cwd = env::current_dir().map_err(|err| err.to_string())?;
+    let outcome =
+        project::rollback_last(&backups_dir(&path), &cwd).map_err(|err| err.to_string())?;
+    Ok(RollbackResultDto {
+        snapshot_id: outcome.snapshot.id,
+        profile: outcome.snapshot.profile,
+        product: outcome.snapshot.product,
+        restored: outcome
+            .restored
+            .iter()
+            .map(|file| file.display().to_string())
+            .collect(),
+        removed: outcome
+            .removed
+            .iter()
+            .map(|file| file.display().to_string())
+            .collect(),
+    })
+}
+
+/// Apply snapshots available for the current directory, oldest first.
+#[tauri::command]
+fn list_snapshots() -> Result<Vec<SnapshotDto>, String> {
+    let (path, _) = load_config()?;
+    let cwd = env::current_dir().map_err(|err| err.to_string())?;
+    let snapshots =
+        project::list_snapshots(&backups_dir(&path), &cwd).map_err(|err| err.to_string())?;
+    Ok(snapshots
+        .into_iter()
+        .map(|snapshot| SnapshotDto {
+            id: snapshot.id,
+            created_at_ms: snapshot.created_at_ms,
+            product: snapshot.product,
+            edition: snapshot.edition,
+            profile: snapshot.profile,
+            files: snapshot.files,
+        })
+        .collect())
+}
+
+fn resolve_target(
+    product: &str,
+    edition: &str,
+) -> Result<(&'static adapter::Adapter, PathBuf, PathBuf, Profile), String> {
+    let product = Product::from_id(product)
         .ok_or_else(|| format!("unknown product `{product}`"))?;
-    let edition = Edition::from_id(&edition)
+    let edition = Edition::from_id(edition)
         .ok_or_else(|| format!("unknown edition `{edition}`"))?;
     let adapter = adapter::find(product, edition).ok_or("product edition has no adapter")?;
-
     let (path, cfg) = load_config()?;
     let cwd = env::current_dir().map_err(|err| err.to_string())?;
     let profile = binding::resolve(&cfg, &cwd)
-        .ok_or_else(|| format!("no profile bound to {}", cwd.display()))?;
-    let skills_dir = path
-        .parent()
-        .map(|dir| dir.join("skills"))
-        .unwrap_or_default();
+        .ok_or_else(|| format!("no profile bound to {}", cwd.display()))?
+        .clone();
+    Ok((adapter, path, cwd, profile))
+}
 
-    let report = adapter::apply(adapter, profile, &cwd, &skills_dir)
-        .map_err(|err| err.to_string())?;
-    Ok(ApplyResultDto {
-        files: report
+fn apply_dto(outcome: project::ApplyOutcome) -> ApplyResultDto {
+    ApplyResultDto {
+        files: outcome
+            .report
             .files
             .iter()
             .map(|file| file.display().to_string())
             .collect(),
-        warnings: report.warnings,
-    })
+        warnings: outcome.report.warnings,
+        snapshot_id: outcome.snapshot.map(|snapshot| snapshot.id),
+    }
+}
+
+fn backups_dir(config_path: &Path) -> PathBuf {
+    config_path
+        .parent()
+        .map(|dir| dir.join("backups"))
+        .unwrap_or_default()
+}
+
+fn skills_dir(config_path: &Path) -> PathBuf {
+    config_path
+        .parent()
+        .map(|dir| dir.join("skills"))
+        .unwrap_or_default()
 }
 
 /// Config health plus missing CLI commands. Mirrors `cove doctor`.
 #[tauri::command]
 fn run_doctor() -> Result<Vec<DoctorIssueDto>, String> {
     let (path, cfg) = load_config()?;
-    let skills_dir = path
-        .parent()
-        .map(|dir| dir.join("skills"))
-        .unwrap_or_default();
-    let mut issues = doctor::diagnose(&cfg, &skills_dir);
-    issues.extend(doctor::missing_commands(doctor::command_available));
+    let issues = doctor::run(&cfg, &skills_dir(&path));
     Ok(issues
         .into_iter()
         .map(|issue| DoctorIssueDto {
@@ -330,6 +457,9 @@ fn main() {
             bind_directory,
             unbind_directory,
             apply_profile,
+            launch_product,
+            rollback_project,
+            list_snapshots,
             run_doctor
         ])
         .run(tauri::generate_context!())

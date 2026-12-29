@@ -6,6 +6,7 @@
 
 mod apply;
 
+pub(crate) use apply::apply_observed;
 pub use apply::{ApplyError, ApplyReport, apply};
 
 use crate::model::{Edition, Product};
@@ -74,8 +75,8 @@ pub const ADAPTERS: &[Adapter] = &[
         user_config: CODEX_USER,
         project_mcp: Some(".codex/config.toml"),
         project_settings: Some(".codex/config.toml"),
-        project_skills: None,
-        source: "local ~/.codex/config.toml; project-level .codex/config.toml",
+        project_skills: Some(".agents/skills"),
+        source: "local ~/.codex/config.toml; project-level .codex/config.toml; skills: learn.chatgpt.com/docs/build-skills (.agents/skills)",
     },
     Adapter {
         product: Product::Codex,
@@ -87,8 +88,8 @@ pub const ADAPTERS: &[Adapter] = &[
         user_config: CODEX_USER,
         project_mcp: Some(".codex/config.toml"),
         project_settings: Some(".codex/config.toml"),
-        project_skills: None,
-        source: "`codex app` launches the desktop app (codex --help); shares config.toml",
+        project_skills: Some(".agents/skills"),
+        source: "`codex app` launches the desktop app (codex --help); shares config.toml; skills: learn.chatgpt.com/docs/build-skills",
     },
     Adapter {
         product: Product::OpenCode,
@@ -123,8 +124,8 @@ pub const ADAPTERS: &[Adapter] = &[
         user_config: QODER_USER,
         project_mcp: Some(".qoder/settings.local.json"),
         project_settings: None,
-        project_skills: None,
-        source: "docs.qoder.com/cli/settings, /cli/mcp-reference; local ~/.qoder/settings.json",
+        project_skills: Some(".qoder/skills"),
+        source: "docs.qoder.com/cli/settings, /cli/mcp-reference, /cli/Skills; local ~/.qoder/settings.json, ~/.qoder/skills",
     },
     Adapter {
         product: Product::Qoder,
@@ -133,8 +134,8 @@ pub const ADAPTERS: &[Adapter] = &[
         user_config: QODER_USER,
         project_mcp: Some(".qoder/settings.local.json"),
         project_settings: None,
-        project_skills: None,
-        source: "local ~/.qoder/settings.json (IDE app uses the same .qoder directory)",
+        project_skills: Some(".qoder/skills"),
+        source: "local ~/.qoder/settings.json (IDE app uses the same .qoder directory); skills: docs.qoder.com/cli/Skills (.qoder/skills)",
     },
     Adapter {
         product: Product::Antigravity,
@@ -146,8 +147,8 @@ pub const ADAPTERS: &[Adapter] = &[
         user_config: ANTIGRAVITY_USER,
         project_mcp: Some(".agents/mcp_config.json"),
         project_settings: None,
-        project_skills: None,
-        source: "antigravity.google/docs/mcp; local agy --help",
+        project_skills: Some(".agents/skills"),
+        source: "antigravity.google/docs/mcp, /docs/skills; local agy --help, ~/.agents/skills",
     },
     Adapter {
         product: Product::Antigravity,
@@ -156,8 +157,8 @@ pub const ADAPTERS: &[Adapter] = &[
         user_config: ANTIGRAVITY_USER,
         project_mcp: Some(".agents/mcp_config.json"),
         project_settings: None,
-        project_skills: None,
-        source: "antigravity.google/docs/mcp; IDE and agy share global and workspace MCP config",
+        project_skills: Some(".agents/skills"),
+        source: "antigravity.google/docs/mcp, /docs/skills; IDE and agy share global and workspace MCP config and .agents/skills",
     },
 ];
 

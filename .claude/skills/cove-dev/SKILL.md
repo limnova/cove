@@ -21,8 +21,10 @@ Cove 是按目录管理多个 AI 编程产品配置的工具，支持 Claude Cod
 - `config.rs`：配置文件定位、加载、保存。**所有配置文件的磁盘读写集中在这里**，其它模块不得自行 `fs::write` 配置。
 - `binding.rs`：目录到 Profile 的解析，最深匹配优先。
 - `ops.rs`：配置变更业务规则（profile 增删改、重命名同步绑定、目录绑定/解绑、字段校验）。CLI 与 GUI 的写操作必须调用这里，禁止在 CLI/Tauri command 里重复实现规则。
-- `adapter/`：每个产品 × CLI/App 版本的适配器元数据与原生配置写入；产品路径、文件格式、启动参数**只能**出现在对应适配器里。CLI `apply`/`run` 与 GUI `apply_profile` 都必须复用 `adapter::apply`。
-- `doctor.rs`：只读健康检查（重复/非法 profile、悬空绑定、缺失 skills、缺失 CLI 命令）；`diagnose` 保持纯函数便于测试，PATH 检查单独放在 `missing_commands`/`command_available`。
+- `adapter/`：每个产品 × CLI/App 版本的适配器元数据与原生配置写入；产品路径、文件格式、启动参数**只能**出现在对应适配器里。CLI `apply`/`run` 与 GUI `apply_profile`/`launch_product` 都必须走 `project::apply_to_project`（内部调用 `adapter::apply_observed`），禁止绕过快照直接写项目配置。
+- `doctor.rs`：只读健康检查（配置版本、重复/非法 profile、悬空绑定、缺失 skills、缺失环境变量、原生配置解析、缺失 CLI 命令）；`diagnose` 保持纯函数便于测试，环境/PATH/磁盘检查分别放在 `missing_env_vars` / `missing_commands` / `native_config_issues`，`run` 组合全部检查供 CLI 与 GUI 共用。
+- `project.rs`：把 profile 应用到项目目录（带快照）与回滚；快照存于 `<config dir>/backups/<project key>/<id>/`，每个项目保留最近 10 份。CLI/GUI 的 apply 必须走 `project::apply_to_project`。
+- `launch.rs`：为 GUI 生成在新终端窗口启动产品的命令描述。
 
 ## 3. 产品与版本（重点）
 
@@ -56,6 +58,7 @@ Cove 是按目录管理多个 AI 编程产品配置的工具，支持 Claude Cod
 cargo fmt --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+cd crates/gui && npm run check && npm run build && npm run test:e2e
 ```
 
 ## 7. 变更清单
