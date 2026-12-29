@@ -2,19 +2,25 @@
 
 按目录管理 AI 编程产品配置的轻量工具。给每个项目目录绑定一套配置（供应商、skills、MCP），在 Claude Code、Codex、OpenCode、Qoder、Antigravity 的 CLI 与 App 版本之间切换，不再全局来回改配置。
 
-> 状态：初始化阶段。已完成领域模型、配置读写、目录绑定与最小 CLI；产品适配器与 GUI 待实现。
+> 状态：早期开发中。已完成领域模型、配置读写、目录绑定、5 个产品 × CLI/App 的原生配置适配器，以及 CLI 的 `profile` / `bind` / `run` 命令；GUI 待实现。
 
 ## 支持的产品
 
-每个产品区分 CLI 和 App 两个版本：
+每个产品区分 CLI 和 App 两个版本，配置写入产品自己的原生文件（不引入私有运行时格式）：
 
-| 产品 | id | CLI | App |
-|---|---|---|---|
-| Claude Code | `claude-code` | ✓ | ✓ |
-| Codex | `codex` | ✓ | ✓ |
-| OpenCode | `opencode` | ✓ | ✓ |
-| Qoder | `qoder` | ✓ | ✓ |
-| Antigravity | `antigravity` | ✓ | ✓ |
+| 产品 | id | CLI 启动 | App 启动 | 项目级原生配置 |
+|---|---|---|---|---|
+| Claude Code | `claude-code` | `claude` | 手动打开 | `.mcp.json`、`.claude/settings.local.json`、`.claude/skills/` |
+| Codex | `codex` | `codex` | `codex app` | `.codex/config.toml` |
+| OpenCode | `opencode` | `opencode` | 手动打开 | `opencode.json`、`.opencode/skills/` |
+| Qoder | `qoder` | `qoder` | 手动打开 | `.qoder/settings.local.json` |
+| Antigravity | `antigravity` | `agy` | 手动打开 | `.agents/mcp_config.json` |
+
+当前能力边界（未支持项会给出 warning，不会静默失败）：
+
+- **Provider 写入**：Claude Code（`env` 中 `ANTHROPIC_BASE_URL` / `ANTHROPIC_MODEL`）、Codex（`model_providers`）；其余产品以各自原生方式配置。
+- **MCP 写入**：5 个产品均支持，合并到各自项目级原生配置，不覆盖已有条目。
+- **Skills 物化**：Claude Code、OpenCode 支持（从 `<config dir>/skills/<name>` 链接/复制到项目）。
 
 ## 结构
 
@@ -25,6 +31,31 @@ crates/
 └── gui/    Tauri v2 桌面应用（待实现）
 ```
 
+## 使用
+
+```sh
+# 查看产品与原生配置路径
+cove products
+
+# 管理 profile（详细信息直接编辑 config.toml）
+cove profile add work --base-url https://api.example.com --api-key-env ANTHROPIC_API_KEY --model my-model
+cove profile list
+cove profile show work
+cove profile remove work
+
+# 把目录绑定到 profile
+cove bind . work
+cove unbind .
+
+# 查看当前目录命中的 profile
+cove status
+
+# 应用当前目录的 profile 并启动产品；`--` 之后的参数透传给产品
+cove run claude-code
+cove run codex --edition app
+cove run opencode -- --continue
+```
+
 ## 配置示例
 
 `~/.config/cove/config.toml`（Windows：`%APPDATA%\cove\config.toml`）
@@ -33,18 +64,26 @@ crates/
 [[profiles]]
 name = "work"
 skills = ["code-review"]
-mcp = ["gitlab"]
 
 [profiles.provider]
 base_url = "https://api.example.com"
 api_key_env = "ANTHROPIC_API_KEY"
+model = "my-model"
+
+[[profiles.mcp]]
+name = "tapd"
+command = "uvx"
+args = ["mcp-server-tapd"]
+
+[profiles.mcp.env]
+TAPD_ACCESS_TOKEN = "${TAPD_ACCESS_TOKEN}"
 
 [[bindings]]
 path = "D:/work"
 profile = "work"
 ```
 
-密钥只存环境变量名，不写入配置文件。
+密钥只存环境变量名，不写入配置文件。Skills 放在 `<config dir>/skills/<name>/SKILL.md`，在 profile 的 `skills` 中按名称引用。
 
 ## 开发
 

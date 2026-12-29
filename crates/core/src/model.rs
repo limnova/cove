@@ -1,5 +1,6 @@
 //! Domain types shared by the CLI and (later) the GUI.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -34,10 +35,14 @@ impl Product {
             Product::Antigravity => "antigravity",
         }
     }
+
+    pub fn from_id(id: &str) -> Option<Product> {
+        Product::ALL.into_iter().find(|p| p.id() == id)
+    }
 }
 
-/// How a product is installed. The CLI and app editions keep separate
-/// configuration, so they are always addressed as a (product, edition) pair.
+/// How a product is installed. The CLI and app editions are addressed as a
+/// (product, edition) pair because their configuration can diverge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Edition {
@@ -54,6 +59,10 @@ impl Edition {
             Edition::Cli => "cli",
             Edition::App => "app",
         }
+    }
+
+    pub fn from_id(id: &str) -> Option<Edition> {
+        Edition::ALL.into_iter().find(|e| e.id() == id)
     }
 }
 
@@ -75,7 +84,7 @@ pub struct Profile {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub skills: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub mcp: Vec<String>,
+    pub mcp: Vec<McpServer>,
 }
 
 /// Model endpoint settings. The API key itself never lives in config.toml;
@@ -86,6 +95,21 @@ pub struct Provider {
     pub api_key_env: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+}
+
+/// A product-neutral MCP server definition, translated into each product's
+/// native format by its adapter. Either `command` (stdio) or `url` (remote) is set.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpServer {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub env: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
 }
 
 /// Binds a directory to a profile. The deepest matching directory wins.
