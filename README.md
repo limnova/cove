@@ -2,7 +2,12 @@
 
 按目录管理 AI 编程产品配置的轻量工具。给每个项目目录绑定一套配置（供应商、skills、MCP），在 Claude Code、Codex、OpenCode、Qoder、Antigravity 的 CLI 与 App 版本之间切换，不再全局来回改配置。
 
-> 状态：早期开发中。已完成领域模型、配置读写、目录绑定、5 个产品 × CLI/App 的原生配置适配器、CLI 的 `profile` / `bind` / `run` 命令，以及 Tauri + Svelte 的桌面界面（查看工作区与健康检查、新建/编辑/删除 Profile、绑定/解绑目录、将 Profile 应用到当前项目）。
+> 状态：早期开发中。已完成领域模型、配置读写、目录绑定、5 个产品 × CLI/App 的原生配置适配器、CLI 全部命令，以及 Tauri + Svelte 的桌面界面（查看工作区与健康检查、新建/编辑/删除 Profile、绑定/解绑目录、将 Profile 应用到当前项目）。
+
+**设计文档**：
+- 产品定位、领域模型、适配器能力边界、模块划分与路线图：[`docs/design.md`](docs/design.md)
+- GUI 设计系统（配色 / 字体 / 间距 / 动效原则）：[`crates/gui/DESIGN.md`](crates/gui/DESIGN.md)
+- 开发规范（分层、命名、错误处理、测试、提交前检查）：[`.claude/skills/cove-dev/SKILL.md`](.claude/skills/cove-dev/SKILL.md)
 
 ## 支持的产品
 
@@ -117,7 +122,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --check
 ```
 
-项目规范见 [`.claude/skills/cove-dev/SKILL.md`](.claude/skills/cove-dev/SKILL.md)。
+项目规范见 [`.claude/skills/cove-dev/SKILL.md`](.claude/skills/cove-dev/SKILL.md)，设计背景见 [`docs/design.md`](docs/design.md)。
 
 ## License
 
