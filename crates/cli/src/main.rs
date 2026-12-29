@@ -330,8 +330,7 @@ fn print_doctor() -> Result<()> {
         .map(|dir| dir.join("skills"))
         .context("resolving skills directory")?;
 
-    let mut issues = doctor::diagnose(&cfg, &skills_dir);
-    issues.extend(doctor::missing_commands(doctor::command_available));
+    let issues = doctor::run(&cfg, &skills_dir);
 
     if issues.is_empty() {
         println!("no issues found");

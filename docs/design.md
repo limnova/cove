@@ -27,9 +27,9 @@
 | `Provider` | 同上 | `base_url`、`api_key_env`（**环境变量名**，不是密钥）、可选 `model` |
 | `McpServer` | 同上 | 产品无关定义：`command`+`args`+`env`（stdio）或 `url`（remote），二选一 |
 | `Binding` | 同上 | 目录绝对路径 → profile 名；`binding::resolve` 从当前目录向上找最近绑定 |
-| `Config` | 同上 | `profiles` + `bindings`，持久化为 TOML |
+| `Config` | 同上 | `version` + `profiles` + `bindings`，持久化为 TOML |
 
-**配置文件**：`<系统配置目录>/cove/config.toml`（Windows 为 `%APPDATA%\cove\config.toml`）。`config::save` 原子写入（临时文件 + 替换）并保留 `config.toml.bak`；文件缺失视为空配置。所有配置读写只能经过 `config.rs`。
+**配置文件**：`<系统配置目录>/cove/config.toml`（Windows 为 `%APPDATA%\cove\config.toml`）。`config::save` 原子写入（临时文件 + 替换）、保留 `config.toml.bak`，并把 `version` 写为 `config::CURRENT_VERSION`（当前为 `1`）；缺失 `version` 的旧文件视为 `0`，由 `doctor` 提示并在下次保存时升级；文件缺失视为空配置。所有配置读写只能经过 `config.rs`。
 
 **凭据规则**：API key 绝不写入 `config.toml`，只保存环境变量名；密钥由用户 shell / 系统环境提供。
 
@@ -99,12 +99,15 @@ crates/
 - `bind` 需要 profile 存在，同一目录重复绑定会替换；`unbind` 目录未绑定时报错。
 - 路径用 `absolute_dir` 归一化（绝对化 + 去掉 `.`），作为比较键。
 
-**`doctor.rs` 检查项**：
+**`doctor.rs` 检查项**（`doctor::run` 组合全部检查，CLI 与 GUI 共用）：
 - 重复 profile 名、profile 校验失败（error）
+- 配置版本缺失或高于当前支持版本（warning，`diagnose`）
 - 绑定指向不存在的 profile（error）
 - 绑定目录不存在、重复绑定同一目录（warning）
 - profile 引用的 skill 不在 skills 目录（warning）
-- PATH 上缺少产品 CLI 命令（warning，单独在 `missing_commands`）
+- provider `api_key_env` 与 MCP `env` 中 `${VAR}` 引用的环境变量未设置（warning，只报变量名；空值视为未设置；`missing_env_vars`）
+- 已绑定目录下产品原生 JSON/TOML 文件存在但解析失败（error，`native_config_issues`）
+- PATH 上缺少产品 CLI 命令（warning，`missing_commands`）
 
 ## 5. 命令与交互
 

@@ -236,8 +236,7 @@ fn run_doctor() -> Result<Vec<DoctorIssueDto>, String> {
         .parent()
         .map(|dir| dir.join("skills"))
         .unwrap_or_default();
-    let mut issues = doctor::diagnose(&cfg, &skills_dir);
-    issues.extend(doctor::missing_commands(doctor::command_available));
+    let issues = doctor::run(&cfg, &skills_dir);
     Ok(issues
         .into_iter()
         .map(|issue| DoctorIssueDto {

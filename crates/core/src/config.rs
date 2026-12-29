@@ -6,6 +6,9 @@ use std::path::{Path, PathBuf};
 
 use crate::model::Config;
 
+/// Schema version written by this build of Cove.
+pub const CURRENT_VERSION: u32 = 1;
+
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
     #[error("cannot determine the platform config directory")]
@@ -55,8 +58,10 @@ pub fn save(path: &Path, config: &Config) -> Result<(), ConfigError> {
         })?;
     }
 
+    let mut stamped = config.clone();
+    stamped.version = CURRENT_VERSION;
     let text =
-        toml::to_string_pretty(config).map_err(|source| ConfigError::Serialize { source })?;
+        toml::to_string_pretty(&stamped).map_err(|source| ConfigError::Serialize { source })?;
 
     let tmp = path.with_extension("toml.tmp");
     fs::write(&tmp, text).map_err(|source| ConfigError::Write {
@@ -102,6 +107,7 @@ mod tests {
 
     fn sample_config() -> Config {
         Config {
+            version: CURRENT_VERSION,
             profiles: vec![Profile {
                 name: "work".into(),
                 provider: Some(Provider {
@@ -137,6 +143,16 @@ mod tests {
     }
 
     #[test]
+    fn save_stamps_current_version() {
+        let path = temp_config_path("version");
+
+        save(&path, &Config::default()).unwrap();
+
+        assert_eq!(load(&path).unwrap().version, CURRENT_VERSION);
+        fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
     fn second_save_keeps_backup() {
         let path = temp_config_path("backup");
 
@@ -145,7 +161,11 @@ mod tests {
 
         let backup = path.with_extension("toml.bak");
         assert!(backup.exists());
-        assert_eq!(load(&backup).unwrap(), Config::default());
+        let stamped_default = Config {
+            version: CURRENT_VERSION,
+            ..Config::default()
+        };
+        assert_eq!(load(&backup).unwrap(), stamped_default);
         assert_eq!(load(&path).unwrap(), sample_config());
         fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }

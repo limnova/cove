@@ -34,6 +34,7 @@ mod tests {
             mcp: vec![],
         };
         Config {
+            version: 1,
             profiles: vec![profile("root"), profile("work"), profile("nested")],
             bindings: vec![
                 Binding {
