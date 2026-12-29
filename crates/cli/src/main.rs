@@ -10,6 +10,7 @@ use cove_core::config;
 use cove_core::doctor;
 use cove_core::model::{Config, Edition, Product, Profile, Provider};
 use cove_core::ops;
+use cove_core::project;
 
 #[derive(Parser)]
 #[command(
@@ -44,6 +45,12 @@ enum Cmd {
         /// Edition: cli or app
         #[arg(long, default_value = "cli")]
         edition: String,
+    },
+    /// Restore the files touched by the last `apply` in this directory
+    Rollback {
+        /// List saved apply snapshots instead of rolling back
+        #[arg(long)]
+        list: bool,
     },
     /// Check config health and local tool availability
     Doctor,
@@ -91,6 +98,7 @@ fn main() -> Result<()> {
         Cmd::Bind { path, profile } => bind(&path, &profile),
         Cmd::Unbind { path } => unbind(&path),
         Cmd::Apply { product, edition } => apply(&product, &edition),
+        Cmd::Rollback { list } => rollback(list),
         Cmd::Doctor => print_doctor(),
         Cmd::Run {
             product,
@@ -202,15 +210,66 @@ fn unbind(path: &Path) -> Result<()> {
 }
 
 fn apply(product: &str, edition: &str) -> Result<()> {
-    let (_, report) = apply_current(product, edition)?;
-    if report.files.is_empty() {
+    let (_, outcome) = apply_current(product, edition)?;
+    if outcome.report.files.is_empty() {
         println!("nothing to write for this profile");
     } else {
-        for file in &report.files {
+        for file in &outcome.report.files {
             println!("wrote {}", file.display());
+        }
+        if let Some(snapshot) = &outcome.snapshot {
+            println!("snapshot {} (undo with `cove rollback`)", snapshot.id);
         }
     }
     Ok(())
+}
+
+fn rollback(list: bool) -> Result<()> {
+    let cfg_path = config::default_path().context("locating config file")?;
+    let backups_dir = backups_dir(&cfg_path);
+    let cwd = env::current_dir().context("reading current directory")?;
+
+    if list {
+        let snapshots = project::list_snapshots(&backups_dir, &cwd)?;
+        if snapshots.is_empty() {
+            println!("no snapshots for {}", cwd.display());
+        }
+        for snapshot in snapshots {
+            println!(
+                "{}  {}/{}  profile={}  files: {}",
+                snapshot.id,
+                snapshot.product,
+                snapshot.edition,
+                snapshot.profile,
+                snapshot.files.join(", ")
+            );
+        }
+        return Ok(());
+    }
+
+    let outcome = project::rollback_last(&backups_dir, &cwd)
+        .with_context(|| format!("rolling back {}", cwd.display()))?;
+    for path in &outcome.restored {
+        println!("restored {}", path.display());
+    }
+    for path in &outcome.removed {
+        println!("removed {}", path.display());
+    }
+    println!(
+        "rolled back snapshot {} ({}/{}, profile {})",
+        outcome.snapshot.id,
+        outcome.snapshot.product,
+        outcome.snapshot.edition,
+        outcome.snapshot.profile
+    );
+    Ok(())
+}
+
+fn backups_dir(config_path: &Path) -> PathBuf {
+    config_path
+        .parent()
+        .map(|dir| dir.join("backups"))
+        .unwrap_or_else(|| PathBuf::from("backups"))
 }
 
 fn run(product: &str, edition: &str, args: &[String]) -> Result<()> {
@@ -235,7 +294,10 @@ fn run(product: &str, edition: &str, args: &[String]) -> Result<()> {
     Ok(())
 }
 
-fn apply_current(product: &str, edition: &str) -> Result<(&'static Adapter, adapter::ApplyReport)> {
+fn apply_current(
+    product: &str,
+    edition: &str,
+) -> Result<(&'static Adapter, project::ApplyOutcome)> {
     let product =
         Product::from_id(product).with_context(|| format!("unknown product `{product}`"))?;
     let edition =
@@ -252,11 +314,12 @@ fn apply_current(product: &str, edition: &str) -> Result<(&'static Adapter, adap
         .map(|dir| dir.join("skills"))
         .context("resolving skills directory")?;
 
-    let report = adapter::apply(adapter, profile, &cwd, &skills_dir)?;
-    for warning in &report.warnings {
+    let outcome =
+        project::apply_to_project(adapter, profile, &cwd, &skills_dir, &backups_dir(&cfg_path))?;
+    for warning in &outcome.report.warnings {
         eprintln!("warning: {warning}");
     }
-    Ok((adapter, report))
+    Ok((adapter, outcome))
 }
 
 fn print_doctor() -> Result<()> {
