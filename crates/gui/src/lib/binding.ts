@@ -5,7 +5,7 @@ function normalize(path: string): string {
 }
 
 /** Mirrors `cove_core::binding::resolve`: the deepest ancestor binding wins. */
-export function resolveProfile(state: AppState, dir: string): Profile | null {
+export function resolveBinding(state: AppState, dir: string): Binding | null {
   const target = normalize(dir);
   let best: Binding | null = null;
 
@@ -17,8 +17,14 @@ export function resolveProfile(state: AppState, dir: string): Profile | null {
     }
   }
 
-  if (!best) return null;
-  return state.profiles.find((profile) => profile.name === best.profile) ?? null;
+  return best;
+}
+
+/** Resolves the profile bound to `dir`, or null when nothing matches or the profile is missing. */
+export function resolveProfile(state: AppState, dir: string): Profile | null {
+  const binding = resolveBinding(state, dir);
+  if (!binding) return null;
+  return state.profiles.find((profile) => profile.name === binding.profile) ?? null;
 }
 
 export function hostOf(url: string | undefined | null): string {

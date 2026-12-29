@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import Modal from '../ui/Modal.svelte';
   import Icon from '../ui/Icon.svelte';
   import { deleteProfile, saveProfile, type ProfileDraft } from '../actions';
+  import { toast } from '../toast.svelte';
   import type { AppState, McpServer, Profile } from '../types';
 
   type ServerDraft = {
@@ -15,18 +16,23 @@
     url: string;
   };
 
+  type ConfirmKind = 'discard' | 'delete';
+
   let {
     profile,
+    boundDirs = [],
     onclose,
     onsaved,
   }: {
     profile: Profile | null;
+    boundDirs?: string[];
     onclose: () => void;
     onsaved: (next: AppState, name: string) => void;
   } = $props();
 
   const seed = untrack(() => profile);
   const isEdit = seed !== null;
+  const boundPaths = untrack(() => [...boundDirs]);
 
   let nextKey = 1;
   let name = $state(seed?.name ?? '');
@@ -50,8 +56,37 @@
   let skills = $state<string[]>([...(seed?.skills ?? [])]);
   let skillInput = $state('');
   let error = $state<string | null>(null);
+  let errorEl = $state<HTMLDivElement | null>(null);
   let busy = $state(false);
-  let confirmingDelete = $state(false);
+  let confirm = $state<ConfirmKind | null>(null);
+  let confirmReturnFocus: HTMLElement | null = null;
+
+  function snapshot(): string {
+    return JSON.stringify({
+      name,
+      providerOn,
+      baseUrl,
+      apiKeyEnv,
+      model,
+      servers: servers.map(({ key: _key, ...rest }) => rest),
+      skills,
+    });
+  }
+
+  const initialSnapshot = untrack(snapshot);
+  let dirty = $derived(snapshot() !== initialSnapshot);
+
+  // Dialog chrome reflects the pending confirmation so the title always matches the content.
+  const modalTitle = $derived(
+    confirm === 'delete' ? 'Delete profile?' : confirm === 'discard' ? 'Discard unsaved changes?' : isEdit ? 'Edit profile' : 'New profile',
+  );
+  const modalSubtitle = $derived(
+    confirm
+      ? undefined
+      : isEdit
+        ? 'Changes apply everywhere this profile is bound.'
+        : 'Provider, MCP servers and skills travel together.',
+  );
 
   function addSkill() {
     const value = skillInput.trim();
@@ -126,6 +161,43 @@
     };
   }
 
+  async function showError(message: string) {
+    error = message;
+    await tick();
+    errorEl?.focus();
+  }
+
+  function requestClose() {
+    if (busy) return;
+    if (confirm) {
+      cancelConfirm();
+      return;
+    }
+    if (dirty) {
+      openConfirm('discard');
+      return;
+    }
+    onclose();
+  }
+
+  async function openConfirm(kind: ConfirmKind) {
+    confirmReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    confirm = kind;
+    await tick();
+    // Focus the safe choice; destructive actions never receive default focus.
+    document.getElementById('confirm-cancel')?.focus();
+  }
+
+  async function cancelConfirm() {
+    confirm = null;
+    await tick();
+    if (confirmReturnFocus?.isConnected && confirmReturnFocus !== document.body) {
+      confirmReturnFocus.focus();
+    } else {
+      document.getElementById('profile-name-input')?.focus();
+    }
+  }
+
   async function handleSubmit(event: SubmitEvent) {
     event.preventDefault();
     error = null;
@@ -135,7 +207,7 @@
       const next = await saveProfile(draft);
       onsaved(next, draft.name);
     } catch (cause) {
-      error = cause instanceof Error ? cause.message : String(cause);
+      await showError(cause instanceof Error ? cause.message : String(cause));
     } finally {
       busy = false;
     }
@@ -143,385 +215,276 @@
 
   async function handleDelete() {
     if (!seed) return;
-    if (!confirmingDelete) {
-      confirmingDelete = true;
-      return;
-    }
     error = null;
     busy = true;
     try {
       const next = await deleteProfile(seed.name);
+      toast(`Deleted profile “${seed.name}”`);
       onsaved(next, '');
     } catch (cause) {
-      error = cause instanceof Error ? cause.message : String(cause);
-      confirmingDelete = false;
+      confirm = null;
+      await showError(cause instanceof Error ? cause.message : String(cause));
     } finally {
       busy = false;
     }
   }
 </script>
 
-<Modal
-  title={isEdit ? 'Edit profile' : 'New profile'}
-  subtitle={isEdit
-    ? 'Changes apply everywhere this profile is bound.'
-    : 'Provider, MCP servers and skills travel together.'}
-  {onclose}
->
-  <form class="form" onsubmit={handleSubmit}>
-    {#if error}
-      <div class="form-error" role="alert">{error}</div>
-    {/if}
-
-    <label class="field">
-      <span class="label">Name</span>
-      <input class="input" bind:value={name} placeholder="work" autocomplete="off" />
-    </label>
-
-    <div class="group">
-      <div class="group-head">
-        <span class="label">Provider</span>
-        <label class="switch">
-          <input type="checkbox" bind:checked={providerOn} />
-          <span>Override default endpoint</span>
-        </label>
-      </div>
-      {#if providerOn}
-        <div class="grid-2">
-          <label class="field">
-            <span class="sub-label">Base URL</span>
-            <input class="input mono" bind:value={baseUrl} placeholder="https://api.example.com" />
-          </label>
-          <label class="field">
-            <span class="sub-label">API key env</span>
-            <input class="input mono" bind:value={apiKeyEnv} placeholder="ANTHROPIC_API_KEY" />
-          </label>
-          <label class="field wide">
-            <span class="sub-label">Model</span>
-            <input class="input mono" bind:value={model} placeholder="optional" />
-          </label>
-        </div>
+<Modal title={modalTitle} subtitle={modalSubtitle} onclose={requestClose}>
+  {#if confirm === 'delete'}
+    <div class="flex flex-col gap-2 py-1">
+      <p class="text-base font-medium text-ink">Delete the profile “{seed?.name}”?</p>
+      {#if boundPaths.length}
+        <p class="muted text-sm leading-[1.55]">
+          It is still bound to {boundPaths.length}
+          {boundPaths.length === 1 ? 'directory' : 'directories'}. Unbind it from Overview first, then delete
+          the profile.
+        </p>
+        <ul class="m-0 mt-0.5 flex list-none flex-col gap-1 p-0 text-xs text-ink-2">
+          {#each boundPaths as path (path)}
+            <li class="mono">{path}</li>
+          {/each}
+        </ul>
       {:else}
-        <p class="hint">This profile keeps each product's default provider.</p>
+        <p class="muted text-sm leading-[1.55]">
+          This removes the profile from config.toml. Files already written to projects are not changed.
+        </p>
       {/if}
     </div>
-
-    <div class="group">
-      <div class="group-head">
-        <span class="label">MCP servers</span>
-        <span class="count">{servers.length}</span>
-      </div>
-      {#each servers as server (server.key)}
-        <div class="server">
-          <div class="server-row">
-            <input class="input" placeholder="name" bind:value={server.name} />
-            <div class="mode" role="group" aria-label="Transport">
-              <button
-                type="button"
-                class={{ chip: true, on: server.mode === 'stdio' }}
-                onclick={() => (server.mode = 'stdio')}
-              >
-                stdio
-              </button>
-              <button
-                type="button"
-                class={{ chip: true, on: server.mode === 'remote' }}
-                onclick={() => (server.mode = 'remote')}
-              >
-                remote
-              </button>
-            </div>
-            <button
-              type="button"
-              class="icon-btn"
-              aria-label="Remove server"
-              onclick={() => removeServer(server.key)}
-            >
-              <Icon name="x" size={14} />
-            </button>
-          </div>
-          {#if server.mode === 'remote'}
-            <input class="input mono" placeholder="https://example.com/mcp" bind:value={server.url} />
-          {:else}
-            <div class="grid-2">
-              <input class="input mono" placeholder="command (e.g. uvx)" bind:value={server.command} />
-              <input class="input mono" placeholder="args (space separated)" bind:value={server.args} />
-            </div>
-            <textarea
-              class="input mono env"
-              placeholder="env · KEY=VALUE per line"
-              bind:value={server.env}
-            ></textarea>
-          {/if}
-        </div>
-      {/each}
-      <button type="button" class="btn ghost sm add" onclick={addServer}>
-        <Icon name="plus" size={13} /> Add server
-      </button>
+  {:else if confirm === 'discard'}
+    <div class="flex flex-col gap-2 py-1">
+      <p class="text-base font-medium text-ink">Your edits to “{name.trim() || 'this profile'}” have not been saved.</p>
+      <p class="muted text-sm leading-[1.55]">Discarding keeps the profile exactly as it was before you opened this dialog.</p>
     </div>
+  {:else}
+    <form
+      id="profile-form"
+      class="flex flex-col gap-4.5"
+      onsubmit={handleSubmit}
+      oninput={() => {
+        if (error) error = null;
+      }}
+    >
+      {#if error}
+        <div class="form-error" role="alert" tabindex="-1" bind:this={errorEl}>{error}</div>
+      {/if}
 
-    <div class="group">
-      <div class="group-head">
-        <span class="label">Skills</span>
-        <span class="count">{skills.length}</span>
-      </div>
-      <div class="skill-box">
-        {#each skills as skill (skill)}
-          <span class="pill accent mono">
-            {skill}
-            <button
-              type="button"
-              class="chip-x"
-              aria-label={`Remove ${skill}`}
-              onclick={() => (skills = skills.filter((item) => item !== skill))}
-            >
-              <Icon name="x" size={10} />
-            </button>
-          </span>
-        {/each}
+      <div class="field">
+        <label class="label" for="profile-name-input">Profile name</label>
         <input
-          class="skill-input"
-          placeholder={skills.length ? 'Add skill…' : 'Type a skill name and press Enter'}
-          bind:value={skillInput}
-          onkeydown={onSkillKey}
-          onblur={addSkill}
+          id="profile-name-input"
+          class="input"
+          bind:value={name}
+          placeholder="work"
+          autocomplete="off"
+          data-autofocus
         />
       </div>
-    </div>
 
-    <footer class="actions">
+      <div class="flex min-w-0 flex-col gap-2.5 border-t border-line pt-4" role="group" aria-labelledby="provider-group-label">
+        <div class="mb-0.5 flex items-center justify-between gap-3">
+          <span class="label" id="provider-group-label">Provider</span>
+          <label class="switch">
+            <input type="checkbox" bind:checked={providerOn} />
+            <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+            <span>Override default endpoint</span>
+          </label>
+        </div>
+        {#if providerOn}
+          <div class="grid grid-cols-2 gap-2.5 max-[560px]:grid-cols-1">
+            <div class="field">
+              <label class="sub-label" for="provider-base-url">Base URL</label>
+              <input
+                id="provider-base-url"
+                class="input mono"
+                bind:value={baseUrl}
+                placeholder="https://api.example.com"
+              />
+            </div>
+            <div class="field">
+              <label class="sub-label" for="provider-api-key">API key env</label>
+              <input
+                id="provider-api-key"
+                class="input mono"
+                bind:value={apiKeyEnv}
+                placeholder="ANTHROPIC_API_KEY"
+                aria-describedby="provider-api-key-hint"
+              />
+            </div>
+            <div class="field col-span-full">
+              <label class="sub-label" for="provider-model">Model</label>
+              <input id="provider-model" class="input mono" bind:value={model} placeholder="optional" />
+            </div>
+            <p id="provider-api-key-hint" class="hint col-span-full">
+              Name of the environment variable that holds the key. Secrets are never written to config.
+            </p>
+          </div>
+        {:else}
+          <p class="hint">This profile keeps each product's default provider.</p>
+        {/if}
+      </div>
+
+      <div class="flex min-w-0 flex-col gap-2.5 border-t border-line pt-4" role="group" aria-labelledby="mcp-group-label">
+        <div class="mb-0.5 flex items-center justify-between gap-3">
+          <span class="label" id="mcp-group-label">MCP servers</span>
+          <span class="font-mono text-2xs text-ink-3">{servers.length}</span>
+        </div>
+        {#each servers as server, index (server.key)}
+          <div class="flex flex-col gap-2.5 rounded-md border border-line bg-surface p-3">
+            <div class="flex items-center gap-2">
+              <span class="flex-1 text-xs font-semibold text-ink-2">Server {index + 1}</span>
+              <div class="seg transport" role="group" aria-label={`Server ${index + 1} transport`} style="--idx: {server.mode === 'remote' ? 1 : 0}; --count: 2">
+                <span class="seg-thumb"></span>
+                <button
+                  type="button"
+                  class={{ on: server.mode === 'stdio' }}
+                  aria-pressed={server.mode === 'stdio'}
+                  onclick={() => (server.mode = 'stdio')}
+                >
+                  stdio
+                </button>
+                <button
+                  type="button"
+                  class={{ on: server.mode === 'remote' }}
+                  aria-pressed={server.mode === 'remote'}
+                  onclick={() => (server.mode = 'remote')}
+                >
+                  remote
+                </button>
+              </div>
+              <button
+                type="button"
+                class="icon-btn danger"
+                aria-label={`Remove server ${index + 1}`}
+                title="Remove server"
+                onclick={() => removeServer(server.key)}
+              >
+                <Icon name="x" size={14} />
+              </button>
+            </div>
+            <div class="field">
+              <label class="sub-label" for={`mcp-${server.key}-name`}>Name</label>
+              <input
+                id={`mcp-${server.key}-name`}
+                class="input"
+                placeholder="name"
+                bind:value={server.name}
+              />
+            </div>
+            {#if server.mode === 'remote'}
+              <div class="field">
+                <label class="sub-label" for={`mcp-${server.key}-url`}>URL</label>
+                <input
+                  id={`mcp-${server.key}-url`}
+                  class="input mono"
+                  placeholder="https://example.com/mcp"
+                  bind:value={server.url}
+                />
+              </div>
+            {:else}
+              <div class="grid grid-cols-2 gap-2.5 max-[560px]:grid-cols-1">
+                <div class="field">
+                  <label class="sub-label" for={`mcp-${server.key}-command`}>Command</label>
+                  <input
+                    id={`mcp-${server.key}-command`}
+                    class="input mono"
+                    placeholder="uvx"
+                    bind:value={server.command}
+                  />
+                </div>
+                <div class="field">
+                  <label class="sub-label" for={`mcp-${server.key}-args`}>Arguments</label>
+                  <input
+                    id={`mcp-${server.key}-args`}
+                    class="input mono"
+                    placeholder="space separated"
+                    bind:value={server.args}
+                  />
+                </div>
+              </div>
+              <div class="field">
+                <label class="sub-label" for={`mcp-${server.key}-env`}>Environment</label>
+                <textarea
+                  id={`mcp-${server.key}-env`}
+                  class="input mono min-h-[52px]"
+                  placeholder="KEY=VALUE per line"
+                  bind:value={server.env}
+                ></textarea>
+              </div>
+            {/if}
+          </div>
+        {/each}
+        <button type="button" class="btn ghost sm self-start" onclick={addServer}>
+          <Icon name="plus" size={13} /> Add server
+        </button>
+      </div>
+
+      <div class="flex min-w-0 flex-col gap-2.5 border-t border-line pt-4" role="group" aria-labelledby="skills-group-label">
+        <div class="mb-0.5 flex items-center justify-between gap-3">
+          <span class="label" id="skills-group-label">Skills</span>
+          <span class="font-mono text-2xs text-ink-3">{skills.length}</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5 rounded-sm border border-line bg-surface px-2 py-1.5 transition-[border-color,box-shadow] duration-120 ease-soft focus-within:border-accent focus-within:ring-[3px] focus-within:ring-accent-soft">
+          {#each skills as skill (skill)}
+            <span class="pill accent mono">
+              {skill}
+              <button
+                type="button"
+                class="-mr-1 grid size-4 place-items-center rounded-full opacity-65 transition-[opacity,background-color] duration-120 ease-soft hover:bg-accent/20 hover:opacity-100"
+                aria-label={`Remove ${skill}`}
+                onclick={() => (skills = skills.filter((item) => item !== skill))}
+              >
+                <Icon name="x" size={10} />
+              </button>
+            </span>
+          {/each}
+          <input
+            class="h-[26px] min-w-[150px] flex-1 border-0 bg-transparent text-sm text-ink outline-none placeholder:text-ink-3"
+            aria-label="Add skill"
+            placeholder={skills.length ? 'Add skill…' : 'Type a skill name'}
+            bind:value={skillInput}
+            onkeydown={onSkillKey}
+            onblur={addSkill}
+          />
+        </div>
+        <p class="hint">Press Enter or comma to add a skill. Backspace removes the last one.</p>
+      </div>
+    </form>
+  {/if}
+
+  {#snippet footer()}
+    {#if confirm === 'delete'}
+      <span class="flex-1"></span>
+      <button type="button" id="confirm-cancel" class="btn ghost" onclick={cancelConfirm} disabled={busy}>
+        Keep profile
+      </button>
+      <button
+        type="button"
+        class="btn danger-solid"
+        onclick={handleDelete}
+        disabled={busy || boundPaths.length > 0}
+        title={boundPaths.length ? 'Unbind the directory first' : undefined}
+      >
+        {busy ? 'Deleting…' : 'Delete profile'}
+      </button>
+    {:else if confirm === 'discard'}
+      <span class="flex-1"></span>
+      <button type="button" id="confirm-cancel" class="btn ghost" onclick={cancelConfirm}>
+        Keep editing
+      </button>
+      <button type="button" class="btn danger-solid" onclick={onclose}>Discard changes</button>
+    {:else}
       {#if isEdit}
-        <button type="button" class="btn danger" onclick={handleDelete} disabled={busy}>
-          {confirmingDelete ? 'Click again to delete' : 'Delete profile'}
+        <button type="button" class="btn danger" onclick={() => openConfirm('delete')} disabled={busy}>
+          <Icon name="trash" size={13} /> Delete profile
         </button>
       {/if}
-      <span class="spacer"></span>
-      <button type="button" class="btn ghost" onclick={onclose}>Cancel</button>
-      <button type="submit" class="btn primary" disabled={busy}>
+      <span class="flex-1"></span>
+      <button type="button" class="btn ghost" onclick={requestClose} disabled={busy}>Cancel</button>
+      <button type="submit" form="profile-form" class="btn primary" disabled={busy}>
         {busy ? 'Saving…' : isEdit ? 'Save changes' : 'Create profile'}
       </button>
-    </footer>
-  </form>
+    {/if}
+  {/snippet}
 </Modal>
 
-<style>
-  .form {
-    display: flex;
-    flex-direction: column;
-    gap: 18px;
-  }
-
-  .field {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    min-width: 0;
-  }
-
-  .label {
-    font-size: var(--text-xs);
-    font-weight: 600;
-    letter-spacing: 0.02em;
-    color: var(--c-ink-2);
-  }
-
-  .sub-label {
-    font-size: var(--text-2xs);
-    color: var(--c-ink-3);
-  }
-
-  .group {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    padding-top: 16px;
-    border-top: 1px solid var(--c-line);
-  }
-
-  .group-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-  }
-
-  .count {
-    font-family: var(--font-mono);
-    font-size: var(--text-2xs);
-    color: var(--c-ink-3);
-  }
-
-  .switch {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    font-size: var(--text-xs);
-    color: var(--c-ink-2);
-    cursor: pointer;
-  }
-
-  .switch input {
-    accent-color: var(--c-accent);
-    width: 14px;
-    height: 14px;
-    margin: 0;
-  }
-
-  .hint {
-    font-size: var(--text-xs);
-    color: var(--c-ink-3);
-  }
-
-  .grid-2 {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 10px;
-  }
-
-  .grid-2 .wide {
-    grid-column: 1 / -1;
-  }
-
-  .server {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding: 11px;
-    border: 1px solid var(--c-line);
-    border-radius: var(--r-md);
-    background: var(--c-surface);
-  }
-
-  .server-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
-    gap: 8px;
-    align-items: center;
-  }
-
-  .mode {
-    display: inline-flex;
-    padding: 2px;
-    border-radius: var(--r-sm);
-    background: var(--c-surface-2);
-  }
-
-  .chip {
-    height: 24px;
-    padding: 0 9px;
-    border-radius: 4px;
-    font-family: var(--font-mono);
-    font-size: 10.5px;
-    font-weight: 600;
-    color: var(--c-ink-3);
-    transition:
-      background-color var(--t-fast) var(--e-out),
-      color var(--t-fast) var(--e-out);
-  }
-
-  .chip.on {
-    background: var(--c-surface);
-    color: var(--c-ink);
-    box-shadow: var(--shadow-1);
-  }
-
-  .icon-btn {
-    display: grid;
-    place-items: center;
-    width: 28px;
-    height: 28px;
-    border-radius: var(--r-sm);
-    color: var(--c-ink-3);
-    transition:
-      background-color var(--t-fast) var(--e-out),
-      color var(--t-fast) var(--e-out);
-  }
-
-  .icon-btn:hover {
-    background: var(--c-surface-2);
-    color: var(--c-danger);
-  }
-
-  .env {
-    min-height: 52px;
-  }
-
-  .add {
-    align-self: flex-start;
-  }
-
-  .skill-box {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-    padding: 6px 8px;
-    border: 1px solid var(--c-line);
-    border-radius: var(--r-sm);
-    background: var(--c-surface);
-    transition:
-      border-color var(--t-fast) var(--e-out),
-      box-shadow var(--t-fast) var(--e-out);
-  }
-
-  .skill-box:focus-within {
-    border-color: var(--c-accent);
-    box-shadow: 0 0 0 3px var(--c-accent-soft);
-  }
-
-  .chip-x {
-    display: grid;
-    place-items: center;
-    margin: 0 -4px 0 0;
-    width: 16px;
-    height: 16px;
-    border-radius: 50%;
-    color: inherit;
-    opacity: 0.65;
-    transition:
-      opacity var(--t-fast) var(--e-out),
-      background-color var(--t-fast) var(--e-out);
-  }
-
-  .chip-x:hover {
-    opacity: 1;
-    background: color-mix(in srgb, var(--c-accent) 18%, transparent);
-  }
-
-  .skill-input {
-    flex: 1;
-    min-width: 150px;
-    height: 26px;
-    border: 0;
-    background: transparent;
-    color: var(--c-ink);
-    font: inherit;
-    font-size: var(--text-sm);
-  }
-
-  .skill-input:focus {
-    outline: none;
-  }
-
-  .skill-input::placeholder {
-    color: var(--c-ink-3);
-  }
-
-  .actions {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding-top: 16px;
-    border-top: 1px solid var(--c-line);
-  }
-
-  .spacer {
-    flex: 1;
-  }
-
-  @media (max-width: 560px) {
-    .grid-2 {
-      grid-template-columns: 1fr;
-    }
-  }
-</style>

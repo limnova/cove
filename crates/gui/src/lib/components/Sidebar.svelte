@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { fade } from 'svelte/transition';
   import Icon from '../ui/Icon.svelte';
 
   type View = 'overview' | 'profiles' | 'products';
@@ -26,9 +25,9 @@
   ];
 </script>
 
-<aside class="sidebar">
-  <div class="brand">
-    <svg class="brand-mark" width="26" height="26" viewBox="0 0 26 26" fill="none" aria-hidden="true">
+<aside class="flex min-h-0 flex-col border-r border-line bg-surface px-3.5 pt-[22px] pb-[18px] max-[760px]:flex-row max-[760px]:items-center max-[760px]:gap-2.5 max-[760px]:border-r-0 max-[760px]:border-b max-[760px]:px-3 max-[760px]:py-2">
+  <div class="flex items-center gap-2.5 px-2 pb-6 max-[760px]:pr-1 max-[760px]:pb-0">
+    <svg class="flex-none text-accent" width="26" height="26" viewBox="0 0 26 26" fill="none" aria-hidden="true">
       <path
         d="M3 15.5c2.5 0 2.5-4 5-4s2.5 4 5 4 2.5-4 5-4 2.5 4 5 4"
         stroke="currentColor"
@@ -43,15 +42,16 @@
         opacity="0.45"
       />
     </svg>
-    <div>
-      <div class="brand-name">cove</div>
-      <div class="brand-sub">AI WORKSPACE</div>
+    <div class="min-w-0">
+      <div class="text-xl leading-none font-[650] tracking-[-0.04em]">cove</div>
+      <div class="mt-1 font-mono text-[9.5px] tracking-[0.14em] text-ink-3 max-[760px]:hidden">AI WORKSPACE</div>
     </div>
   </div>
 
-  <nav class="nav" aria-label="Primary">
+  <nav class="flex flex-col gap-0.5 max-[760px]:flex-row" aria-label="Primary">
     {#each items as item (item.id)}
       <button
+        type="button"
         class={{ 'nav-item': true, active: view === item.id }}
         onclick={() => onNavigate(item.id)}
         aria-current={view === item.id ? 'page' : undefined}
@@ -62,161 +62,26 @@
     {/each}
   </nav>
 
-  <div class="sidebar-foot">
-    <button class="theme-btn" onclick={onToggleTheme}>
-      {#key theme}
-        <span class="theme-icon" in:fade={{ duration: 140 }}>
-          <Icon name={theme === 'light' ? 'moon' : 'sun'} size={15} />
-        </span>
-      {/key}
-      <span>{theme === 'light' ? 'Dark mode' : 'Light mode'}</span>
-    </button>
+  <div class="mt-auto flex flex-col gap-3.5 px-1.5 max-[760px]:m-0 max-[760px]:ml-auto max-[760px]:flex-row max-[760px]:items-center max-[760px]:p-0">
+    <label class="switch -mx-0.5 rounded-sm px-2 py-1.5 transition-colors duration-120 ease-soft hover:bg-surface-2">
+      <input
+        type="checkbox"
+        role="switch"
+        aria-label="Dark theme"
+        checked={theme === 'dark'}
+        onchange={onToggleTheme}
+      />
+      <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+      <span>Dark theme</span>
+    </label>
 
-    <div class="config" title={configPath}>
+    <div class="flex min-w-0 flex-col gap-1 border-t border-line px-2 pt-3 max-[760px]:hidden" title={configPath}>
       <span class="eyebrow">CONFIG</span>
-      <span class="config-path mono">{configPath}</span>
+      <span
+        class="mono overflow-hidden text-left text-[10.5px] text-ellipsis whitespace-nowrap text-ink-3 [direction:rtl]"
+        aria-label={`Config file: ${configPath}`}>{configPath}</span
+      >
     </div>
   </div>
 </aside>
 
-<style>
-  .sidebar {
-    display: flex;
-    flex-direction: column;
-    padding: 22px 14px 18px;
-    background: var(--c-surface);
-    border-right: 1px solid var(--c-line);
-    min-height: 0;
-  }
-
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 0 8px 24px;
-  }
-
-  .brand-mark {
-    color: var(--c-accent);
-    flex: none;
-  }
-
-  .brand-name {
-    font-size: var(--text-xl);
-    font-weight: 650;
-    letter-spacing: -0.04em;
-    line-height: 1;
-  }
-
-  .brand-sub {
-    margin-top: 4px;
-    font-family: var(--font-mono);
-    font-size: 9.5px;
-    letter-spacing: 0.14em;
-    color: var(--c-ink-3);
-  }
-
-  .nav {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-
-  .nav-item {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    height: 36px;
-    padding: 0 10px;
-    border-radius: var(--r-sm);
-    font-size: var(--text-base);
-    font-weight: 500;
-    color: var(--c-ink-2);
-    transition:
-      background-color var(--t-fast) var(--e-out),
-      color var(--t-fast) var(--e-out),
-      transform 90ms var(--e-out);
-  }
-
-  .nav-item::before {
-    content: '';
-    position: absolute;
-    left: -14px;
-    top: 8px;
-    bottom: 8px;
-    width: 2px;
-    border-radius: 2px;
-    background: var(--c-accent);
-    transform: scaleY(0);
-    transition: transform var(--t-base) var(--e-spring);
-  }
-
-  .nav-item:hover {
-    background: var(--c-surface-2);
-    color: var(--c-ink);
-  }
-
-  .nav-item:active {
-    transform: scale(0.98);
-  }
-
-  .nav-item.active {
-    background: var(--c-accent-soft);
-    color: var(--c-accent);
-  }
-
-  .nav-item.active::before {
-    transform: scaleY(1);
-  }
-
-  .sidebar-foot {
-    margin-top: auto;
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-    padding: 0 6px;
-  }
-
-  .theme-btn {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    height: 34px;
-    padding: 0 8px;
-    border-radius: var(--r-sm);
-    font-size: var(--text-sm);
-    color: var(--c-ink-2);
-    transition:
-      background-color var(--t-fast) var(--e-out),
-      color var(--t-fast) var(--e-out);
-  }
-
-  .theme-btn:hover {
-    background: var(--c-surface-2);
-    color: var(--c-ink);
-  }
-
-  .theme-icon {
-    display: inline-flex;
-  }
-
-  .config {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    padding: 10px 8px 0;
-    border-top: 1px solid var(--c-line);
-    min-width: 0;
-  }
-
-  .config-path {
-    font-size: 10.5px;
-    color: var(--c-ink-3);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    direction: rtl;
-    text-align: left;
-  }
-</style>

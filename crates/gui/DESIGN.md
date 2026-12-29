@@ -4,7 +4,7 @@ A calm, precise desktop tool. Warm paper surfaces, one harbor-teal accent, restr
 
 ## 1. Palette
 
-Two themes, one token set. Tokens live in `src/app.css` and switch on `data-theme="dark"`.
+Two themes, one token set. Styling is Tailwind CSS 4: runtime tokens are CSS custom properties in `src/app.css` (`:root` / `:root[data-theme="dark"]`) and are exposed to Tailwind via `@theme inline`, giving utilities such as `bg-surface`, `text-ink-2`, `border-line`, `rounded-md`, `shadow-pop`, `ease-spring`, `text-2xs`. Component markup uses those utilities directly; shared primitives (`.card`, `.pill`, `.btn`, `.input`, `.seg`, `.switch`, `.mono`, `.eyebrow`, `.nav-item`, `.rail-item`, `.toast` …) live in `@layer components`. Do not introduce raw colors, fonts or durations outside this token set.
 
 | Token | Light | Dark | Use |
 |---|---|---|---|
@@ -13,14 +13,17 @@ Two themes, one token set. Tokens live in `src/app.css` and switch on `data-them
 | `--c-surface-2` | `#EAE6DC` | `#23241F` | Hover, inset chips, tracks |
 | `--c-ink` | `#1C1C19` | `#ECE9E0` | Primary text |
 | `--c-ink-2` | `#5A574F` | `#AAA69B` | Secondary text |
-| `--c-ink-3` | `#8D897D` | `#78746A` | Eyebrows, meta, muted |
+| `--c-ink-3` | `#6B675C` | `#928E83` | Eyebrows, meta, muted |
 | `--c-line` | `#DDD8CA` | `#2C2D27` | Hairline borders, dividers |
 | `--c-line-2` | `#CBC5B4` | `#3B3C34` | Hover borders |
 | `--c-accent` | `#1F5F6B` | `#7CC4CE` | Active state, links, focus |
 | `--c-accent-soft` | `#DFEAEB` | `#1D3236` | Selected surfaces, pills |
-| `--c-ok` / `--c-warn` / `--c-danger` | `#2F7A52` / `#A4660D` / `#AF3F31` | `#6BBE8C` / `#D7A152` / `#E07A6B` | Status only |
+| `--c-on-accent` / `--c-on-danger` | `#FFFFFF` / `#FFFFFF` | `#0D1A1D` / `#1A1210` | Text on filled buttons |
+| `--c-knob` | `#FFFFFF` | `#E6E2D8` | Switch thumb |
+| `--c-scrim` | `rgb(18 19 17 / 42%)` | `rgb(0 0 0 / 55%)` | Dialog backdrop |
+| `--c-ok` / `--c-warn` / `--c-danger` | `#2A6F4A` / `#8F5608` / `#A63A2D` | `#6BBE8C` / `#D7A152` / `#E07A6B` | Status only |
 
-Rules: accent is for state and focus, never for decoration. Surfaces carry hierarchy through tone and hairlines, not heavy shadows. Shadows are low-opacity and reserved for hover lift and the segmented thumb.
+Rules: accent is for state and focus, never for decoration. Surfaces carry hierarchy through tone and hairlines, not heavy shadows. Shadows are low-opacity and reserved for hover lift and the segmented thumb. Every text token clears WCAG AA (≥ 4.5:1) on `--c-surface-2`, the tightest background it is used on. `color-scheme` follows the theme so native controls and scrollbars match.
 
 ## 2. Typography
 
@@ -70,20 +73,31 @@ Concrete recipes:
 - View change: 10px rise + fade, 240ms ease-out.
 - Lists/cards: staggered rise of 10px, 380ms, 35ms per index.
 - Hover lift: `translateY(-2px)` with soft shadow, 180ms.
+- Dialog: scrim fades 160ms, panel rises 10px over 230ms; toasts enter 8px up over 200ms.
 - `prefers-reduced-motion: reduce`: all animation/transition durations collapse to 0.01ms.
 
 ## 5. Components
 
-- **Sidebar**: brand + wordmark, three nav items with sliding active bar, theme toggle (icon cross-fades), truncated config path footer.
-- **Hero card**: current profile name at display size, bound pill, four-stat grid under a hairline.
-- **Cards / product tiles**: one accent-free surface, hairline border; interactive tiles lift 2px on hover and press down on click.
-- **Pills**: status and metadata only. Accent pills carry active/bound; neutral pills carry counts and env names.
-- **Segmented control**: two-state edition switch with spring-driven thumb.
-- **Key-value rows**: 110–140px label column, monospace value column, hairline separators.
+- **Title bar**: brand mark (window icon) + current view name; window controls on desktop only.
+- **Sidebar**: brand + wordmark, three nav items with sliding active bar, theme switch (`role="switch"`, "Dark theme"), truncated config path footer. Below 760px it folds into a horizontal top bar.
+- **Hero card**: current profile name at display size, bound pill, four-stat grid under a hairline. When nothing is bound, the same card becomes an empty state with one primary next action.
+- **Cards / product tiles**: one accent-free surface, hairline border; interactive tiles lift 2px on hover and press down on click. Product tiles deep-link to `#products/<id>`.
+- **Pills**: status and metadata only. Accent pills carry active/bound (e.g. "this directory", "used in this directory"); neutral pills carry counts and env names.
+- **Segmented control** (`.seg`): spring-driven thumb; used for product edition and MCP transport. Buttons carry `aria-pressed`.
+- **Switch** (`.switch`): checkbox styled as track + thumb, the whole label is the hit target; used for the theme and the provider override.
+- **Dialogs** (`Modal`, `ConfirmDialog`): fixed header, scrollable body, sticky footer user actions. Focus moves to `[data-autofocus]` (the first field, or the safe choice in destructive confirmations), stays trapped, and returns to the trigger on close. The backdrop closes on a press that starts on it; Escape behaves like close.
+  - Unsaved edits are guarded: closing asks "Discard changes?" inside the same dialog; Escape cancels the confirmation and restores focus.
+  - Destructive actions always confirm first, with the safe choice focused by default; a profile that is still bound to directories cannot be deleted and the dialog says why.
+- **Toasts**: bottom-right transient confirmations (bound, unbound, saved, deleted, copied) in a polite live region, auto-dismissed after ~4s, dismissible.
+- **Master–detail lists**: sidebar-style card list (`.rail-item`) + detail panel; both lists are vertical tablists with roving tabindex, Arrow/Home/End keys, and a labelled tabpanel.
+- **Key-value rows**: 110–140px label column, monospace value column, hairline separators. User paths read `~/…`, project paths read `./…` relative to the current directory, with a copy button beside each value.
+- **Empty states**: short explanation plus one primary action (e.g. "No profiles yet" → New profile).
 
 ## 6. Accessibility
 
-- Visible 2px accent focus ring with 2px offset on every interactive element.
-- Text contrast meets WCAG AA in both themes (`--c-ink-2` on surfaces ≥ 4.5:1).
-- Semantic roles: `role="tablist"`, `role="tab"`, `aria-selected`, `aria-current`, `aria-label`.
-- Theme choice persists in `localStorage` under `cove.theme`; default follows `prefers-color-scheme`.
+- Visible 2px accent focus ring with 2px offset on every interactive element; inputs use border + soft ring on focus.
+- Text contrast meets WCAG AA in both themes, including `--c-ink-3` and status colors on `--c-surface-2`.
+- Semantic roles: `role="tablist"`, `role="tab"`, `aria-selected`, `aria-controls`, `role="tabpanel"`, `aria-current`, `aria-label`, `role="switch"`, `role="dialog"` + `aria-modal` with `aria-labelledby`.
+- Dialogs trap Tab/Shift+Tab, focus the intended control on open, and restore focus on close; background page is never reachable by keyboard while open.
+- Navigation uses hash history (`#overview`, `#profiles`, `#products`, `#products/<id>`): Back/Forward work, product selection is deep-linkable, and focus moves to `<main>` on navigation.
+- Theme choice persists in `localStorage` under `cove.theme`; an inline boot script applies it before first paint to avoid a theme flash. Default follows `prefers-color-scheme`.

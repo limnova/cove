@@ -1,7 +1,8 @@
 <script lang="ts">
   import { fly } from 'svelte/transition';
   import Icon from '../ui/Icon.svelte';
-  import { hostOf } from '../binding';
+  import { hostOf, resolveProfile } from '../binding';
+  import { toast } from '../toast.svelte';
   import ProfileEditor from './ProfileEditor.svelte';
   import type { AppState, McpServer, Profile } from '../types';
 
@@ -17,9 +18,9 @@
   let editorSeq = 0;
   let editing = $state<{ key: number; profile: Profile | null } | null>(null);
   let profiles = $derived(workspace.profiles);
-  let selected = $derived(
-    profiles.find((profile) => profile.name === selectedName) ?? profiles[0] ?? null,
-  );
+  let currentProfile = $derived(resolveProfile(workspace, workspace.cwd));
+  let selected = $derived(profiles.find((profile) => profile.name === selectedName) ?? profiles[0] ?? null);
+  let selectedIndex = $derived(selected ? profiles.findIndex((profile) => profile.name === selected.name) : -1);
   let boundDirs = $derived(
     selected ? workspace.bindings.filter((binding) => binding.profile === selected?.name).map((binding) => binding.path) : [],
   );
@@ -33,9 +34,28 @@
     editing = { key: ++editorSeq, profile };
   }
 
+  function onTabKey(event: KeyboardEvent, index: number) {
+    const last = profiles.length - 1;
+    let nextIndex = -1;
+    if (event.key === 'ArrowDown') nextIndex = index === last ? 0 : index + 1;
+    else if (event.key === 'ArrowUp') nextIndex = index === 0 ? last : index - 1;
+    else if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = last;
+    if (nextIndex < 0) return;
+    event.preventDefault();
+    const next = profiles[nextIndex];
+    if (!next) return;
+    selectedName = next.name;
+    document.getElementById(`profile-tab-${nextIndex}`)?.focus();
+  }
+
   function handleSaved(next: AppState, name: string) {
+    const wasEdit = Boolean(editing?.profile);
     editing = null;
-    if (name) selectedName = name;
+    if (name) {
+      selectedName = name;
+      toast(wasEdit ? `Saved profile “${name}”` : `Created profile “${name}”`);
+    }
     onsaved(next);
   }
 </script>
@@ -46,7 +66,7 @@
     <h1>Profiles</h1>
     <p class="lede">A profile bundles one provider, its MCP servers, and its skills.</p>
   </div>
-  <div class="head-actions">
+  <div class="flex items-center gap-2">
     <span class="pill mono">{workspace.profiles.length} total</span>
     <button class="btn primary sm" onclick={() => openEditor(null)}>
       <Icon name="plus" size={13} /> New profile
@@ -54,427 +74,176 @@
   </div>
 </div>
 
-<div class="split">
-  <div class="list card" role="tablist" aria-label="Profiles">
-    {#each profiles as profile (profile.name)}
-      <button
-        class={{ item: true, active: selected?.name === profile.name }}
-        role="tab"
-        aria-selected={selected?.name === profile.name}
-        onclick={() => (selectedName = profile.name)}
-      >
-        <span class="item-name">{profile.name}</span>
-        <span class="item-host mono">
-          {profile.provider ? hostOf(profile.provider.baseUrl) : 'default provider'}
-        </span>
-        <span class="item-meta">{profile.mcp.length} MCP · {profile.skills.length} skills</span>
-      </button>
-    {:else}
-      <div class="item-empty muted">No profiles yet.</div>
-    {/each}
-  </div>
-
-  <div class="detail">
-    {#if selected}
-      {#key selected.name}
-        <div class="detail-inner" in:fly={{ y: 8, duration: 220 }}>
-          <header class="detail-head card">
-            <div>
-              <div class="eyebrow">PROFILE</div>
-              <h2>{selected.name}</h2>
-            </div>
-            <div class="detail-actions">
-              <span class="pill accent"><Icon name="check" size={12} /> active</span>
-              <button class="btn ghost sm" onclick={() => openEditor(selected)}>
-                <Icon name="pencil" size={13} /> Edit
-              </button>
-            </div>
-          </header>
-
-          <section class="panel card">
-            <div class="panel-head">
-              <h3>Provider</h3>
-              <span class="eyebrow">ENDPOINT</span>
-            </div>
-            {#if selected.provider}
-              <dl class="kv">
-                <div class="row">
-                  <dt>Base URL</dt>
-                  <dd class="mono">{selected.provider.baseUrl}</dd>
-                </div>
-                <div class="row">
-                  <dt>API key</dt>
-                  <dd><span class="pill mono">{selected.provider.apiKeyEnv}</span></dd>
-                </div>
-                <div class="row">
-                  <dt>Model</dt>
-                  <dd class="mono">{selected.provider.model ?? '—'}</dd>
-                </div>
-              </dl>
-            {:else}
-              <p class="none muted">No provider override. Each product uses its own default.</p>
+{#if profiles.length === 0}
+  <section class="card flex flex-col items-center gap-2 px-6 py-11 text-center" style="--i: 0">
+    <span class="mb-1 grid size-10 place-items-center rounded-md bg-surface-2 text-ink-2"><Icon name="profiles" size={20} /></span>
+    <h2 class="text-lg tracking-[-0.01em]">No profiles yet</h2>
+    <p class="muted max-w-[380px] text-sm leading-[1.55]">
+      A profile bundles a provider, MCP servers, and skills, so every directory can switch setup in one step.
+    </p>
+    <button class="btn primary mt-2" onclick={() => openEditor(null)}>
+      <Icon name="plus" size={13} /> New profile
+    </button>
+  </section>
+{:else}
+  <div class="grid grid-cols-[264px_minmax(0,1fr)] items-start gap-5 max-[980px]:grid-cols-1">
+    <div class="card flex flex-col gap-0.5 p-1.5" role="tablist" aria-label="Profiles" aria-orientation="vertical">
+      {#each profiles as profile, index (profile.name)}
+        <button
+          id={`profile-tab-${index}`}
+          class={['rail-item group flex flex-col items-stretch gap-0.5 rounded-sm py-[11px] pr-3 pl-3.5 text-left', selected?.name === profile.name && 'active']}
+          role="tab"
+          aria-selected={selected?.name === profile.name}
+          aria-controls="profile-detail"
+          tabindex={selected?.name === profile.name ? 0 : -1}
+          onclick={() => (selectedName = profile.name)}
+          onkeydown={(event) => onTabKey(event, index)}
+        >
+          <span class="flex min-w-0 items-center gap-1.5">
+            <span class="truncate text-base font-semibold tracking-[-0.01em] group-[.active]:text-accent">{profile.name}</span>
+            {#if currentProfile?.name === profile.name}
+              <span class="size-1.5 flex-none rounded-full bg-accent" aria-hidden="true"></span>
+              <span class="sr-only">used in this directory</span>
             {/if}
-          </section>
+          </span>
+          <span class="mono truncate text-[11px] text-ink-2">
+            {profile.provider ? hostOf(profile.provider.baseUrl) : 'default provider'}
+          </span>
+          <span class="mt-[3px] text-2xs text-ink-3">{profile.mcp.length} MCP · {profile.skills.length} skills</span>
+        </button>
+      {/each}
+    </div>
 
-          <section class="panel card">
-            <div class="panel-head">
-              <h3>MCP servers</h3>
-              <span class="eyebrow">{selected.mcp.length} ATTACHED</span>
-            </div>
-            {#if selected.mcp.length}
-              <ul class="servers">
-                {#each selected.mcp as server (server.name)}
-                  <li class="server">
-                    <span class="server-icon"><Icon name="terminal" size={14} /></span>
-                    <div class="server-body">
-                      <div class="server-top">
-                        <span class="server-name">{server.name}</span>
-                        <span class="server-type mono">{server.url ? 'remote' : 'stdio'}</span>
-                      </div>
-                      <div class="server-line mono">{serverLine(server)}</div>
-                      {#if Object.keys(server.env).length}
-                        <div class="server-env mono">env · {Object.keys(server.env).join(', ')}</div>
-                      {/if}
-                    </div>
-                  </li>
-                {/each}
-              </ul>
-            {:else}
-              <p class="none muted">No MCP servers in this profile.</p>
-            {/if}
-          </section>
-
-          <div class="two-col">
-            <section class="panel card">
-              <div class="panel-head">
-                <h3>Skills</h3>
-                <span class="eyebrow">{selected.skills.length}</span>
+    <div
+      class="min-w-0"
+      id="profile-detail"
+      role="tabpanel"
+      aria-labelledby={selectedIndex >= 0 ? `profile-tab-${selectedIndex}` : undefined}
+    >
+      {#if selected}
+        {#key selected.name}
+          <div class="flex flex-col gap-3" in:fly={{ y: 8, duration: 220 }}>
+            <header class="card flex items-center justify-between gap-3 px-5 py-4.5">
+              <div>
+                <div class="eyebrow">PROFILE</div>
+                <h2 class="mt-1 text-2xl tracking-[-0.03em]">{selected.name}</h2>
               </div>
-              {#if selected.skills.length}
-                <div class="chips">
-                  {#each selected.skills as skill (skill)}
-                    <span class="pill accent mono">{skill}</span>
-                  {/each}
-                </div>
+              <div class="flex items-center gap-2">
+                {#if currentProfile?.name === selected.name}
+                  <span class="pill accent"><Icon name="check" size={12} /> used in this directory</span>
+                {/if}
+                <button class="btn ghost sm" onclick={() => openEditor(selected)}>
+                  <Icon name="pencil" size={13} /> Edit
+                </button>
+              </div>
+            </header>
+
+            <section class="card px-5 pt-4 pb-4.5">
+              <div class="mb-2.5 flex items-baseline justify-between">
+                <h3 class="text-base font-semibold tracking-[-0.01em]">Provider</h3>
+                <span class="eyebrow">ENDPOINT</span>
+              </div>
+              {#if selected.provider}
+                <dl class="m-0 divide-y divide-line">
+                  <div class="grid grid-cols-[110px_minmax(0,1fr)] items-baseline gap-3 py-2">
+                    <dt class="text-sm text-ink-2">Base URL</dt>
+                    <dd class="mono m-0 min-w-0 truncate text-sm">{selected.provider.baseUrl}</dd>
+                  </div>
+                  <div class="grid grid-cols-[110px_minmax(0,1fr)] items-baseline gap-3 py-2">
+                    <dt class="text-sm text-ink-2">API key</dt>
+                    <dd class="m-0 min-w-0 truncate text-sm"><span class="pill mono">{selected.provider.apiKeyEnv}</span></dd>
+                  </div>
+                  <div class="grid grid-cols-[110px_minmax(0,1fr)] items-baseline gap-3 py-2">
+                    <dt class="text-sm text-ink-2">Model</dt>
+                    <dd class="mono m-0 min-w-0 truncate text-sm">{selected.provider.model ?? '—'}</dd>
+                  </div>
+                </dl>
               {:else}
-                <p class="none muted">No skills selected.</p>
+                <p class="muted py-1 text-sm">No provider override. Each product uses its own default.</p>
               {/if}
             </section>
 
-            <section class="panel card">
-              <div class="panel-head">
-                <h3>Bound directories</h3>
-                <span class="eyebrow">{boundDirs.length}</span>
+            <section class="card px-5 pt-4 pb-4.5">
+              <div class="mb-2.5 flex items-baseline justify-between">
+                <h3 class="text-base font-semibold tracking-[-0.01em]">MCP servers</h3>
+                <span class="eyebrow">{selected.mcp.length} ATTACHED</span>
               </div>
-              {#if boundDirs.length}
-                <ul class="dirs">
-                  {#each boundDirs as dir (dir)}
-                    <li class="mono"><Icon name="folder" size={13} /><span>{dir}</span></li>
+              {#if selected.mcp.length}
+                <ul class="m-0 list-none divide-y divide-line p-0">
+                  {#each selected.mcp as server (server.name)}
+                    <li class="flex gap-3 py-[11px]">
+                      <span class="mt-px grid size-7 flex-none place-items-center rounded-sm bg-surface-2 text-ink-2"><Icon name="terminal" size={14} /></span>
+                      <div class="min-w-0 flex-1">
+                        <div class="flex items-center gap-2">
+                          <span class="text-base font-semibold tracking-[-0.01em]">{server.name}</span>
+                          <span class="mono rounded-sm bg-surface-2 px-1.5 text-[10px] tracking-[0.05em] text-ink-2 uppercase">{server.url ? 'remote' : 'stdio'}</span>
+                        </div>
+                        <div class="mono mt-0.5 truncate text-xs text-ink-2">{serverLine(server)}</div>
+                        {#if Object.keys(server.env).length}
+                          <div class="mono mt-[3px] text-2xs text-ink-3">env · {Object.keys(server.env).join(', ')}</div>
+                        {/if}
+                      </div>
+                    </li>
                   {/each}
                 </ul>
               {:else}
-                <p class="none muted">Not bound to any directory yet.</p>
+                <p class="muted py-1 text-sm">No MCP servers in this profile.</p>
               {/if}
             </section>
+
+            <div class="grid grid-cols-2 gap-3 max-[980px]:grid-cols-1">
+              <section class="card px-5 pt-4 pb-4.5">
+                <div class="mb-2.5 flex items-baseline justify-between">
+                  <h3 class="text-base font-semibold tracking-[-0.01em]">Skills</h3>
+                  <span class="eyebrow">{selected.skills.length}</span>
+                </div>
+                {#if selected.skills.length}
+                  <div class="flex flex-wrap gap-1.5">
+                    {#each selected.skills as skill (skill)}
+                      <span class="pill accent mono">{skill}</span>
+                    {/each}
+                  </div>
+                {:else}
+                  <p class="muted py-1 text-sm">No skills selected.</p>
+                {/if}
+              </section>
+
+              <section class="card px-5 pt-4 pb-4.5">
+                <div class="mb-2.5 flex items-baseline justify-between">
+                  <h3 class="text-base font-semibold tracking-[-0.01em]">Bound directories</h3>
+                  <span class="eyebrow">{boundDirs.length}</span>
+                </div>
+                {#if boundDirs.length}
+                  <ul class="m-0 flex list-none flex-col gap-2 p-0">
+                    {#each boundDirs as dir (dir)}
+                      <li class="mono flex min-w-0 items-center gap-2 text-xs text-ink-2" title={dir}>
+                        <span class="flex-none"><Icon name="folder" size={13} /></span><span class="truncate">{dir}</span>
+                      </li>
+                    {/each}
+                  </ul>
+                {:else}
+                  <p class="muted py-1 text-sm">Not bound to any directory yet.</p>
+                {/if}
+              </section>
+            </div>
           </div>
-        </div>
-      {/key}
-    {:else}
-      <div class="empty card muted">Create a profile with <span class="mono">cove profile add &lt;name&gt;</span>.</div>
-    {/if}
+        {/key}
+      {/if}
+    </div>
   </div>
-</div>
+{/if}
 
 {#if editing}
   {#key editing.key}
     <ProfileEditor
       profile={editing.profile}
+      boundDirs={editing.profile
+        ? workspace.bindings
+            .filter((binding) => binding.profile === editing?.profile?.name)
+            .map((binding) => binding.path)
+        : []}
       onclose={() => (editing = null)}
       onsaved={handleSaved}
     />
   {/key}
 {/if}
-
-<style>
-  .head-actions,
-  .detail-actions {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .split {
-    display: grid;
-    grid-template-columns: 264px minmax(0, 1fr);
-    gap: 20px;
-    align-items: start;
-  }
-
-  .list {
-    display: flex;
-    flex-direction: column;
-    padding: 6px;
-    gap: 2px;
-  }
-
-  .item {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: 11px 12px 11px 14px;
-    border-radius: var(--r-sm);
-    text-align: left;
-    transition:
-      background-color var(--t-fast) var(--e-out),
-      transform 90ms var(--e-out);
-  }
-
-  .item::before {
-    content: '';
-    position: absolute;
-    left: 4px;
-    top: 12px;
-    bottom: 12px;
-    width: 2px;
-    border-radius: 2px;
-    background: var(--c-accent);
-    transform: scaleY(0);
-    transition: transform var(--t-base) var(--e-spring);
-  }
-
-  .item:hover {
-    background: var(--c-surface-2);
-  }
-
-  .item:active {
-    transform: scale(0.985);
-  }
-
-  .item.active {
-    background: var(--c-accent-soft);
-  }
-
-  .item.active::before {
-    transform: scaleY(1);
-  }
-
-  .item-name {
-    font-size: var(--text-base);
-    font-weight: 600;
-    letter-spacing: -0.01em;
-  }
-
-  .item.active .item-name {
-    color: var(--c-accent);
-  }
-
-  .item-host {
-    font-size: 11px;
-    color: var(--c-ink-2);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .item-meta {
-    margin-top: 3px;
-    font-size: var(--text-2xs);
-    color: var(--c-ink-3);
-  }
-
-  .item-empty {
-    padding: 16px 12px;
-    font-size: var(--text-sm);
-  }
-
-  .detail-inner {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }
-
-  .detail-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 18px 20px;
-  }
-
-  .detail-head h2 {
-    margin-top: 4px;
-    font-size: var(--text-2xl);
-    letter-spacing: -0.03em;
-  }
-
-  .panel {
-    padding: 16px 20px 18px;
-  }
-
-  .panel-head {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    margin-bottom: 10px;
-  }
-
-  .panel-head h3 {
-    font-size: var(--text-base);
-    font-weight: 600;
-    letter-spacing: -0.01em;
-  }
-
-  .kv {
-    margin: 0;
-  }
-
-  .row {
-    display: grid;
-    grid-template-columns: 110px minmax(0, 1fr);
-    align-items: baseline;
-    gap: 12px;
-    padding: 8px 0;
-  }
-
-  .row + .row {
-    border-top: 1px solid var(--c-line);
-  }
-
-  .row dt {
-    font-size: var(--text-sm);
-    color: var(--c-ink-2);
-  }
-
-  .row dd {
-    margin: 0;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: var(--text-sm);
-  }
-
-  .servers {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-  }
-
-  .server {
-    display: flex;
-    gap: 12px;
-    padding: 11px 0;
-  }
-
-  .server + .server {
-    border-top: 1px solid var(--c-line);
-  }
-
-  .server-icon {
-    display: grid;
-    place-items: center;
-    width: 28px;
-    height: 28px;
-    flex: none;
-    margin-top: 1px;
-    border-radius: var(--r-sm);
-    background: var(--c-surface-2);
-    color: var(--c-ink-2);
-  }
-
-  .server-body {
-    min-width: 0;
-    flex: 1;
-  }
-
-  .server-top {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .server-name {
-    font-weight: 600;
-    font-size: var(--text-base);
-    letter-spacing: -0.01em;
-  }
-
-  .server-type {
-    padding: 0 6px;
-    border-radius: var(--r-sm);
-    background: var(--c-surface-2);
-    font-size: 10px;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
-    color: var(--c-ink-2);
-  }
-
-  .server-line {
-    margin-top: 2px;
-    font-size: var(--text-xs);
-    color: var(--c-ink-2);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .server-env {
-    margin-top: 3px;
-    font-size: var(--text-2xs);
-    color: var(--c-ink-3);
-  }
-
-  .two-col {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 12px;
-  }
-
-  .chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-
-  .dirs {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .dirs li {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: var(--text-xs);
-    color: var(--c-ink-2);
-    min-width: 0;
-  }
-
-  .dirs span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .none {
-    font-size: var(--text-sm);
-    padding: 4px 0;
-  }
-
-  .empty {
-    padding: 22px;
-  }
-
-  @media (max-width: 980px) {
-    .split {
-      grid-template-columns: 1fr;
-    }
-    .two-col {
-      grid-template-columns: 1fr;
-    }
-  }
-</style>

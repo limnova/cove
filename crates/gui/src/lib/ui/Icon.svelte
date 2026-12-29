@@ -47,5 +47,16 @@
   {:else if name === 'pencil'}
     <path d="M4 20h4L19 9a2.1 2.1 0 0 0-3-3L5 17z" />
     <path d="m14.5 7.5 2 2" />
+  {:else if name === 'copy'}
+    <rect x="8" y="8" width="12" height="12" rx="2" />
+    <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" />
+  {:else if name === 'info'}
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 11v5M12 7.5v.5" />
+  {:else if name === 'alert'}
+    <path d="M12 4 2.8 19.5h18.4z" />
+    <path d="M12 10v4M12 16.8v.2" />
+  {:else if name === 'trash'}
+    <path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12" />
   {/if}
 </svg>

@@ -1,17 +1,35 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { fly } from 'svelte/transition';
+  import Icon from '../ui/Icon.svelte';
+  import CopyButton from '../ui/CopyButton.svelte';
+  import BindDialog from './BindDialog.svelte';
   import { launchLine, resolveProfile } from '../binding';
   import { productBlurb, productIds, productLabel } from '../bridge';
   import { applyProfile, launchProduct, listSnapshots, rollbackProject } from '../actions';
   import type { AppState, ApplyResult, Edition, RollbackResult, SnapshotInfo } from '../types';
 
-  let { state: workspace }: { state: AppState } = $props();
+  let {
+    state: workspace,
+    focusProduct = '',
+    onsaved,
+  }: {
+    state: AppState;
+    focusProduct?: string;
+    onsaved: (next: AppState) => void;
+  } = $props();
 
   let adapters = $derived(workspace.adapters);
   let productList = $derived(productIds(adapters));
-  let selectedId = $state('');
+  let selectedId = $state(
+    untrack(() =>
+      focusProduct && workspace.adapters.some((adapter) => adapter.product === focusProduct)
+        ? focusProduct
+        : '',
+    ),
+  );
   let currentId = $derived(productList.includes(selectedId) ? selectedId : (productList[0] ?? ''));
+  let currentIndex = $derived(productList.indexOf(currentId));
   let edition = $state<Edition>('cli');
   let active = $derived(adapters.find((a) => a.product === currentId && a.edition === edition) ?? null);
   let boundProfile = $derived(resolveProfile(workspace, workspace.cwd));
@@ -25,6 +43,8 @@
   let shownOutcome = $derived(outcome && outcome.key === sheetKey ? outcome : null);
   let shownRollback = $derived(rollback && rollback.key === sheetKey ? rollback : null);
   let lastSnapshot = $derived(snapshots.length ? snapshots[snapshots.length - 1] : null);
+  let bindSeq = 0;
+  let bindOpen = $state<{ key: number } | null>(null);
 
   onMount(refreshSnapshots);
 
@@ -38,6 +58,21 @@
 
   function message(cause: unknown): string {
     return cause instanceof Error ? cause.message : String(cause);
+  }
+
+  function onTabKey(event: KeyboardEvent, index: number) {
+    const last = productList.length - 1;
+    let nextIndex = -1;
+    if (event.key === 'ArrowDown') nextIndex = index === last ? 0 : index + 1;
+    else if (event.key === 'ArrowUp') nextIndex = index === 0 ? last : index - 1;
+    else if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = last;
+    if (nextIndex < 0) return;
+    event.preventDefault();
+    const next = productList[nextIndex];
+    if (!next) return;
+    selectedId = next;
+    document.getElementById(`product-tab-${nextIndex}`)?.focus();
   }
 
   async function applyNow() {
@@ -89,8 +124,18 @@
     return new Date(ms).toLocaleString();
   }
 
-  function withHome(path: string | null): string {
-    return path ? `~/${path}` : '—';
+  function homePath(path: string): string {
+    return `~/${path.replace(/^[\\/]+/, '')}`;
+  }
+
+  function projectPath(path: string | null): string | null {
+    if (!path) return null;
+    return `./${path.replace(/^[\\/]+/, '')}`;
+  }
+
+  function fullProjectPath(path: string): string {
+    const separator = workspace.cwd.includes('\\') ? '\\' : '/';
+    return `${workspace.cwd.replace(/[\\/]+$/, '')}${separator}${path.replace(/^[\\/]+/, '')}`;
   }
 </script>
 
@@ -100,156 +145,239 @@
     <h1>Products</h1>
     <p class="lede">Where each agent keeps its native configuration, and how Cove reaches it.</p>
   </div>
-  <span class="pill mono">5 products · 10 editions</span>
+  <span class="pill mono">{productList.length} products · {adapters.length} editions</span>
 </div>
 
-<div class="split">
-  <div class="list card" role="tablist" aria-label="Products">
-    {#each productList as id (id)}
+<div class="grid grid-cols-[250px_minmax(0,1fr)] items-start gap-5 max-[980px]:grid-cols-1">
+  <div class="card flex flex-col gap-0.5 p-1.5" role="tablist" aria-label="Products" aria-orientation="vertical">
+    {#each productList as id, index (id)}
       <button
-        class={{ item: true, active: currentId === id }}
+        id={`product-tab-${index}`}
+        class={['rail-item group flex flex-col items-start gap-0.5 rounded-sm py-[11px] pr-3 pl-3.5 text-left', currentId === id && 'active']}
         role="tab"
         aria-selected={currentId === id}
+        aria-controls="product-detail"
+        tabindex={currentId === id ? 0 : -1}
         onclick={() => (selectedId = id)}
+        onkeydown={(event) => onTabKey(event, index)}
       >
-        <span class="item-name">{productLabel(id)}</span>
-        <span class="item-blurb">{productBlurb(id)}</span>
-        <span class="item-eds">
+        <span class="text-base font-semibold tracking-[-0.01em] group-[.active]:text-accent">{productLabel(id)}</span>
+        <span class="text-xs text-ink-2">{productBlurb(id)}</span>
+        <span class="mt-1.5 flex gap-1">
           {#each adapters.filter((a) => a.product === id) as adapter (adapter.edition)}
-            <span class={{ ed: true, accent: adapter.launch !== null }}>{adapter.edition}</span>
+            <span
+              class="rounded-[4px] bg-surface-2 px-[5px] font-mono text-[9.5px] tracking-[0.07em] uppercase group-[.active]:bg-surface {adapter.launch !== null
+                ? 'text-accent'
+                : 'text-ink-3'}"
+            >
+              {adapter.edition}
+            </span>
           {/each}
         </span>
       </button>
     {/each}
   </div>
 
-  <div class="detail">
+  <div
+    class="min-w-0"
+    id="product-detail"
+    role="tabpanel"
+    aria-labelledby={currentIndex >= 0 ? `product-tab-${currentIndex}` : undefined}
+  >
     {#if active}
-      <div class="card sheet" in:fly={{ y: 8, duration: 220 }}>
-        <header class="sheet-head">
+      <div class="card overflow-hidden" in:fly={{ y: 8, duration: 220 }}>
+        <header class="flex items-center justify-between gap-4 border-b border-line px-[22px] pt-5 pb-[18px]">
           <div>
             <div class="eyebrow">PRODUCT</div>
-            <h2>{productLabel(currentId)}</h2>
+            <h2 class="mt-1 text-2xl tracking-[-0.03em]">{productLabel(currentId)}</h2>
           </div>
 
-          <div class="seg" style="--idx: {edition === 'cli' ? 0 : 1}">
+          <div class="seg w-[148px]" role="group" aria-label="Edition" style="--idx: {edition === 'cli' ? 0 : 1}; --count: 2">
             <span class="seg-thumb"></span>
-            <button class={{ on: edition === 'cli' }} onclick={() => (edition = 'cli')}>CLI</button>
-            <button class={{ on: edition === 'app' }} onclick={() => (edition = 'app')}>App</button>
+            <button
+              type="button"
+              class={{ on: edition === 'cli' }}
+              aria-pressed={edition === 'cli'}
+              onclick={() => (edition = 'cli')}
+            >
+              CLI
+            </button>
+            <button
+              type="button"
+              class={{ on: edition === 'app' }}
+              aria-pressed={edition === 'app'}
+              onclick={() => (edition = 'app')}
+            >
+              App
+            </button>
           </div>
         </header>
 
-        {#key `${currentId}-${edition}`}
-          <div class="sheet-body" in:fly={{ x: 6, duration: 180 }}>
-            <dl class="kv">
-              <div class="row">
-                <dt>Launch</dt>
-                <dd>
+        {#key sheetKey}
+          <div class="px-[22px] pt-2 pb-5" in:fly={{ y: 6, duration: 180 }}>
+            <dl class="m-0 divide-y divide-line">
+              <div class="grid grid-cols-[140px_minmax(0,1fr)] items-center gap-4 py-[9px]">
+                <dt class="text-sm text-ink-2">Launch</dt>
+                <dd class="m-0 min-w-0 text-sm">
                   {#if active.launch}
-                    <span class="code mono">{launchLine(active.launch)}</span>
+                    <span class="flex min-w-0 items-center gap-1.5">
+                      <span class="mono inline-block min-w-0 truncate rounded-sm bg-surface-2 px-2 py-0.5 text-xs text-ink">{launchLine(active.launch)}</span>
+                      <CopyButton value={launchLine(active.launch)} label="Copy command" />
+                    </span>
                   {:else}
-                    <span class="dim">Opened from the desktop app</span>
+                    <span class="text-ink-3">Open from the desktop app</span>
                   {/if}
                 </dd>
               </div>
-              <div class="row">
-                <dt>User config</dt>
-                <dd class="mono value">{withHome(active.userConfig)}</dd>
+              <div class="grid grid-cols-[140px_minmax(0,1fr)] items-center gap-4 py-[9px]">
+                <dt class="text-sm text-ink-2">User config</dt>
+                <dd class="m-0 min-w-0 text-sm">
+                  <span class="flex min-w-0 items-center gap-1.5">
+                    <span class="mono min-w-0 truncate" title={homePath(active.userConfig)}>{homePath(active.userConfig)}</span>
+                    <CopyButton value={homePath(active.userConfig)} label="Copy user config path" />
+                  </span>
+                </dd>
               </div>
-              <div class="row">
-                <dt>Project MCP</dt>
-                <dd class="mono value">{withHome(active.projectMcp)}</dd>
+              <div class="grid grid-cols-[140px_minmax(0,1fr)] items-center gap-4 py-[9px]">
+                <dt class="text-sm text-ink-2">Project MCP</dt>
+                <dd class="m-0 min-w-0 text-sm">
+                  {#if active.projectMcp}
+                    <span class="flex min-w-0 items-center gap-1.5">
+                      <span class="mono min-w-0 truncate" title={fullProjectPath(active.projectMcp)}>{projectPath(active.projectMcp)}</span>
+                      <CopyButton value={fullProjectPath(active.projectMcp)} label="Copy project MCP path" />
+                    </span>
+                  {:else}
+                    <span class="text-ink-3">Not written by Cove</span>
+                  {/if}
+                </dd>
               </div>
-              <div class="row">
-                <dt>Project settings</dt>
-                <dd class="mono value">{withHome(active.projectSettings)}</dd>
+              <div class="grid grid-cols-[140px_minmax(0,1fr)] items-center gap-4 py-[9px]">
+                <dt class="text-sm text-ink-2">Project settings</dt>
+                <dd class="m-0 min-w-0 text-sm">
+                  {#if active.projectSettings}
+                    <span class="flex min-w-0 items-center gap-1.5">
+                      <span class="mono min-w-0 truncate" title={fullProjectPath(active.projectSettings)}>{projectPath(active.projectSettings)}</span>
+                      <CopyButton value={fullProjectPath(active.projectSettings)} label="Copy project settings path" />
+                    </span>
+                  {:else}
+                    <span class="text-ink-3">Not written by Cove</span>
+                  {/if}
+                </dd>
               </div>
-              <div class="row">
-                <dt>Project skills</dt>
-                <dd class="mono value">{withHome(active.projectSkills)}</dd>
+              <div class="grid grid-cols-[140px_minmax(0,1fr)] items-center gap-4 py-[9px]">
+                <dt class="text-sm text-ink-2">Project skills</dt>
+                <dd class="m-0 min-w-0 text-sm">
+                  {#if active.projectSkills}
+                    <span class="flex min-w-0 items-center gap-1.5">
+                      <span class="mono min-w-0 truncate" title={fullProjectPath(active.projectSkills)}>{projectPath(active.projectSkills)}</span>
+                      <CopyButton value={fullProjectPath(active.projectSkills)} label="Copy project skills path" />
+                    </span>
+                  {:else}
+                    <span class="text-ink-3">Not written by Cove</span>
+                  {/if}
+                </dd>
               </div>
             </dl>
+            <p class="mt-1.5 text-xs text-ink-3">
+              Project paths are relative to <span class="mono">{workspace.cwd}</span>.
+            </p>
 
-            <footer class="source">
+            <footer class="mt-3.5 border-t border-dashed border-line pt-3.5">
               <span class="eyebrow">VERIFIED AGAINST</span>
-              <p>{active.source}</p>
+              <p class="mt-1 text-xs leading-[1.55] text-ink-2">{active.source}</p>
             </footer>
 
-            <div class="apply">
-              <p class="apply-text">
-                {#if boundProfile}
-                  Write profile <strong>{boundProfile.name}</strong> into this product's native files
+            <div class="mt-4 flex items-center justify-between gap-4 border-t border-line pt-4 max-[640px]:flex-col max-[640px]:items-start">
+              {#if boundProfile}
+                <p class="text-sm leading-[1.5] text-ink-2">
+                  Write profile <strong class="font-semibold text-ink">{boundProfile.name}</strong> into this product's native files
                   for <span class="mono">{workspace.cwd}</span>.
-                {:else}
-                  No profile is bound to <span class="mono">{workspace.cwd}</span>.
-                {/if}
-              </p>
-              <div class="actions">
-                <button
-                  class="btn ghost"
-                  onclick={launchNow}
-                  disabled={!boundProfile || !active.launch || applying || launching}
-                  title={active.launch ? `Open ${launchLine(active.launch)} in a new terminal` : 'Open this app manually'}
-                >
-                  {launching ? 'Launching…' : 'Launch'}
-                </button>
-                <button
-                  class="btn primary"
-                  onclick={applyNow}
-                  disabled={!boundProfile || applying || launching}
-                >
-                  {applying ? 'Applying…' : 'Apply to project'}
-                </button>
-              </div>
+                </p>
+                <div class="flex flex-none items-center gap-2">
+                  <button
+                    type="button"
+                    class="btn ghost"
+                    onclick={launchNow}
+                    disabled={!active.launch || applying || launching}
+                    title={active.launch ? `Open ${launchLine(active.launch)} in a new terminal` : 'Open this app manually'}
+                  >
+                    {launching ? 'Launching…' : 'Launch'}
+                  </button>
+                  <button
+                    type="button"
+                    class="btn primary"
+                    onclick={applyNow}
+                    disabled={applying || launching}
+                  >
+                    {applying ? 'Applying…' : 'Apply to project'}
+                  </button>
+                </div>
+              {:else}
+                <p class="text-sm leading-[1.5] text-ink-2">
+                  No profile is bound to <span class="mono">{workspace.cwd}</span>. Bind a directory to
+                  enable Apply and Launch.
+                </p>
+                <div class="flex flex-none items-center gap-2">
+                  <button type="button" class="btn ghost" onclick={() => (bindOpen = { key: ++bindSeq })}>
+                    <Icon name="plus" size={13} /> Bind directory
+                  </button>
+                </div>
+              {/if}
             </div>
 
             {#if shownOutcome?.error}
-              <div class="form-error apply-feedback" role="alert">{shownOutcome.error}</div>
+              <div class="form-error mt-3" role="alert">{shownOutcome.error}</div>
             {/if}
             {#if shownOutcome?.result}
               {#if shownOutcome.launched && active.launch}
-                <div class="apply-feedback mono ok">launched {launchLine(active.launch)} in a new terminal</div>
+                <div class="mono mt-3 text-ok" role="status">launched {launchLine(active.launch)} in a new terminal</div>
               {/if}
-              <div class="apply-feedback apply-result">
+              <div class="mt-3 flex flex-col gap-1 rounded-sm bg-surface-2 px-3 py-2.5 text-xs">
                 {#if shownOutcome.result.files.length}
                   {#each shownOutcome.result.files as file (file)}
-                    <div class="mono ok">wrote {file}</div>
+                    <div class="mono text-ok">wrote {file}</div>
                   {/each}
                 {:else}
                   <div class="muted">Nothing to write for this profile.</div>
                 {/if}
                 {#each shownOutcome.result.warnings as warning (warning)}
-                  <div class="mono warn">warning: {warning}</div>
+                  <div class="mono text-warn">warning: {warning}</div>
                 {/each}
               </div>
             {/if}
 
             {#if lastSnapshot}
-              <div class="undo">
-                <p class="undo-text">
-                  {snapshots.length} saved {snapshots.length === 1 ? 'snapshot' : 'snapshots'} for
+              <div class="mt-4 flex items-center justify-between gap-4 border-t border-line pt-4 max-[640px]:flex-col max-[640px]:items-start">
+                <p class="text-xs leading-[1.55] text-ink-2">
+                  {snapshots.length} saved snapshot{snapshots.length === 1 ? '' : 's'} for
                   <span class="mono">{workspace.cwd}</span>. Last: {lastSnapshot.profile}
-                  <span class="dot">·</span> {formatTime(lastSnapshot.createdAtMs)}
+                  <span class="text-ink-3">·</span> {productLabel(lastSnapshot.product)} ({lastSnapshot.edition.toUpperCase()})
+                  <span class="text-ink-3">·</span> {formatTime(lastSnapshot.createdAtMs)}
                 </p>
-                <button class="btn ghost" onclick={undoNow} disabled={rolling || applying || launching}>
+                <button
+                  type="button"
+                  class="btn ghost"
+                  onclick={undoNow}
+                  disabled={rolling || applying || launching}
+                >
                   {rolling ? 'Restoring…' : 'Undo last apply'}
                 </button>
               </div>
             {/if}
 
             {#if shownRollback?.error}
-              <div class="form-error apply-feedback" role="alert">{shownRollback.error}</div>
+              <div class="form-error mt-3" role="alert">{shownRollback.error}</div>
             {/if}
             {#if shownRollback?.result}
-              <div class="apply-feedback apply-result">
-                <div class="mono ok">
+              <div class="mt-3 flex flex-col gap-1 rounded-sm bg-surface-2 px-3 py-2.5 text-xs" role="status">
+                <div class="mono text-ok">
                   rolled back snapshot {shownRollback.result.snapshotId} (profile {shownRollback.result.profile})
                 </div>
                 {#each shownRollback.result.restored as file (file)}
-                  <div class="mono muted">restored {file}</div>
+                  <div class="mono text-ink-2">restored {file}</div>
                 {/each}
                 {#each shownRollback.result.removed as file (file)}
-                  <div class="mono muted">removed {file}</div>
+                  <div class="mono text-ink-2">removed {file}</div>
                 {/each}
               </div>
             {/if}
@@ -260,308 +388,16 @@
   </div>
 </div>
 
-<style>
-  .split {
-    display: grid;
-    grid-template-columns: 250px minmax(0, 1fr);
-    gap: 20px;
-    align-items: start;
-  }
-
-  .list {
-    display: flex;
-    flex-direction: column;
-    padding: 6px;
-    gap: 2px;
-  }
-
-  .item {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 2px;
-    padding: 11px 12px 11px 14px;
-    border-radius: var(--r-sm);
-    text-align: left;
-    transition:
-      background-color var(--t-fast) var(--e-out),
-      transform 90ms var(--e-out);
-  }
-
-  .item::before {
-    content: '';
-    position: absolute;
-    left: 4px;
-    top: 12px;
-    bottom: 12px;
-    width: 2px;
-    border-radius: 2px;
-    background: var(--c-accent);
-    transform: scaleY(0);
-    transition: transform var(--t-base) var(--e-spring);
-  }
-
-  .item:hover {
-    background: var(--c-surface-2);
-  }
-
-  .item:active {
-    transform: scale(0.985);
-  }
-
-  .item.active {
-    background: var(--c-accent-soft);
-  }
-
-  .item.active::before {
-    transform: scaleY(1);
-  }
-
-  .item-name {
-    font-size: var(--text-base);
-    font-weight: 600;
-    letter-spacing: -0.01em;
-  }
-
-  .item.active .item-name {
-    color: var(--c-accent);
-  }
-
-  .item-blurb {
-    font-size: var(--text-xs);
-    color: var(--c-ink-2);
-  }
-
-  .item-eds {
-    display: flex;
-    gap: 5px;
-    margin-top: 6px;
-  }
-
-  .ed {
-    padding: 0 5px;
-    border-radius: 4px;
-    background: var(--c-surface-2);
-    font-family: var(--font-mono);
-    font-size: 9.5px;
-    letter-spacing: 0.07em;
-    text-transform: uppercase;
-    color: var(--c-ink-3);
-  }
-
-  .item.active .ed {
-    background: var(--c-surface);
-  }
-
-  .ed.accent {
-    color: var(--c-accent);
-  }
-
-  .sheet {
-    overflow: hidden;
-  }
-
-  .sheet-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    padding: 20px 22px 18px;
-    border-bottom: 1px solid var(--c-line);
-  }
-
-  .sheet-head h2 {
-    margin-top: 4px;
-    font-size: var(--text-2xl);
-    letter-spacing: -0.03em;
-  }
-
-  .seg {
-    position: relative;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    width: 148px;
-    padding: 3px;
-    border-radius: 9px;
-    background: var(--c-surface-2);
-  }
-
-  .seg-thumb {
-    position: absolute;
-    top: 3px;
-    left: 3px;
-    width: calc(50% - 3px);
-    height: calc(100% - 6px);
-    border-radius: 6px;
-    background: var(--c-surface);
-    box-shadow: var(--shadow-1);
-    transform: translateX(calc(var(--idx) * 100%));
-    transition: transform 260ms var(--e-spring);
-  }
-
-  .seg button {
-    position: relative;
-    z-index: 1;
-    height: 28px;
-    font-size: var(--text-xs);
-    font-weight: 600;
-    letter-spacing: 0.02em;
-    color: var(--c-ink-2);
-    transition: color var(--t-fast) var(--e-out);
-  }
-
-  .seg button.on {
-    color: var(--c-ink);
-  }
-
-  .sheet-body {
-    padding: 8px 22px 20px;
-  }
-
-  .kv {
-    margin: 0;
-  }
-
-  .row {
-    display: grid;
-    grid-template-columns: 140px minmax(0, 1fr);
-    align-items: baseline;
-    gap: 16px;
-    padding: 12px 0;
-  }
-
-  .row + .row {
-    border-top: 1px solid var(--c-line);
-  }
-
-  .row dt {
-    font-size: var(--text-sm);
-    color: var(--c-ink-2);
-  }
-
-  .row dd {
-    margin: 0;
-    min-width: 0;
-    font-size: var(--text-sm);
-  }
-
-  .value {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .code {
-    display: inline-block;
-    padding: 2px 8px;
-    border-radius: var(--r-sm);
-    background: var(--c-surface-2);
-    font-size: var(--text-xs);
-    color: var(--c-ink);
-  }
-
-  .dim {
-    color: var(--c-ink-3);
-  }
-
-  .source {
-    margin-top: 14px;
-    padding-top: 14px;
-    border-top: 1px dashed var(--c-line);
-  }
-
-  .source p {
-    margin-top: 4px;
-    font-size: var(--text-xs);
-    color: var(--c-ink-2);
-    line-height: 1.55;
-  }
-
-  .apply {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    margin-top: 16px;
-    padding-top: 16px;
-    border-top: 1px solid var(--c-line);
-  }
-
-  .apply-text {
-    font-size: var(--text-sm);
-    color: var(--c-ink-2);
-    line-height: 1.5;
-  }
-
-  .apply-text strong {
-    color: var(--c-ink);
-    font-weight: 600;
-  }
-
-  .actions {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .apply-feedback {
-    margin-top: 12px;
-  }
-
-  .apply-feedback.ok {
-    color: var(--c-ok);
-  }
-
-  .undo {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    margin-top: 16px;
-    padding-top: 16px;
-    border-top: 1px solid var(--c-line);
-  }
-
-  .undo-text {
-    font-size: var(--text-xs);
-    color: var(--c-ink-2);
-    line-height: 1.55;
-  }
-
-  .dot {
-    color: var(--c-ink-3);
-  }
-
-  @media (max-width: 640px) {
-    .apply,
-    .undo {
-      flex-direction: column;
-      align-items: flex-start;
-    }
-  }
-
-  .apply-result {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    font-size: var(--text-xs);
-    padding: 10px 12px;
-    border-radius: var(--r-sm);
-    background: var(--c-surface-2);
-  }
-
-  .apply-result .ok {
-    color: var(--c-ok);
-  }
-
-  .apply-result .warn {
-    color: var(--c-warn);
-  }
-
-  @media (max-width: 980px) {
-    .split {
-      grid-template-columns: 1fr;
-    }
-  }
-</style>
+{#if bindOpen}
+  {#key bindOpen.key}
+    <BindDialog
+      defaultPath={workspace.cwd}
+      profiles={workspace.profiles}
+      onclose={() => (bindOpen = null)}
+      onsaved={(next) => {
+        bindOpen = null;
+        onsaved(next);
+      }}
+    />
+  {/key}
+{/if}

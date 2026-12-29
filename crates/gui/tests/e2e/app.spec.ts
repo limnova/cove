@@ -50,3 +50,82 @@ test.describe('Cove browser demo workspace', () => {
     await expect(page.getByText(/wrote \.mcp\.json/)).toBeVisible();
   });
 });
+
+test('product tiles deep-link into the matching product and history works', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /Codex/ }).click();
+  await expect(page).toHaveURL(/#products\/codex$/);
+  await expect(page.getByRole('heading', { name: 'Codex' })).toBeVisible();
+
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
+  await page.goForward();
+  await expect(page.getByRole('heading', { name: 'Codex' })).toBeVisible();
+});
+
+test('unbinding a directory requires confirmation', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Unbind D:\\work' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Unbind directory?' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByText('D:\\work', { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Unbind D:\\work' }).click();
+  await dialog.getByRole('button', { name: 'Unbind', exact: true }).click();
+  await expect(page.getByText('D:\\work', { exact: true })).toHaveCount(0);
+});
+
+test('profile tabs support arrow-key navigation', async ({ page }) => {
+  await page.goto('/#profiles');
+  await page.getByRole('tab', { name: /work/ }).focus();
+  await page.keyboard.press('ArrowDown');
+  const personal = page.getByRole('tab', { name: /personal/ });
+  await expect(personal).toBeFocused();
+  await expect(personal).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('heading', { name: 'personal' })).toBeVisible();
+});
+
+test('profile editor guards unsaved changes and confirms deletion', async ({ page }) => {
+  await page.goto('/#profiles');
+  await page.getByRole('button', { name: 'Edit' }).click();
+  let dialog = page.getByRole('dialog');
+  const nameInput = dialog.getByLabel('Profile name');
+  await expect(nameInput).toBeFocused();
+
+  await nameInput.fill('work-renamed');
+  await page.keyboard.press('Escape');
+  await expect(dialog.getByRole('heading', { name: 'Discard unsaved changes?' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Keep editing' }).click();
+  await expect(nameInput).toHaveValue('work-renamed');
+
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await dialog.getByRole('button', { name: 'Discard changes' }).click();
+  await expect(dialog).toHaveCount(0);
+
+  // A profile that is still bound cannot be deleted; the dialog explains why.
+  await page.getByRole('button', { name: 'Edit' }).click();
+  dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Delete profile' }).click();
+  await expect(dialog.getByRole('heading', { name: 'Delete profile?' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Delete profile' })).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Keep profile' }).click();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
+
+  // Create an unbound profile, then delete it through the confirmation step.
+  await page.getByRole('button', { name: 'New profile' }).click();
+  dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Profile name').fill('temp-profile');
+  await dialog.getByRole('button', { name: 'Create profile' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'temp-profile' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Edit' }).click();
+  dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Delete profile' }).click();
+  await dialog.getByRole('button', { name: 'Delete profile' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: /temp-profile/ })).toHaveCount(0);
+});
