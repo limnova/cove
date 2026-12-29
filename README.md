@@ -2,7 +2,7 @@
 
 按目录管理 AI 编程产品配置的轻量工具。给每个项目目录绑定一套配置（供应商、skills、MCP），在 Claude Code、Codex、OpenCode、Qoder、Antigravity 的 CLI 与 App 版本之间切换，不再全局来回改配置。
 
-> 状态：早期开发中。已完成领域模型、配置读写、目录绑定、5 个产品 × CLI/App 的原生配置适配器，以及 CLI 的 `profile` / `bind` / `run` 命令；GUI 待实现。
+> 状态：早期开发中。已完成领域模型、配置读写、目录绑定、5 个产品 × CLI/App 的原生配置适配器、CLI 的 `profile` / `bind` / `run` 命令，以及 Tauri + Svelte 的桌面界面（目前只读展示工作区、Profile 与产品适配信息）。
 
 ## 支持的产品
 
@@ -26,10 +26,26 @@
 
 ```
 crates/
-├── core/   领域模型、配置读写、目录绑定、产品适配器（无 UI 依赖）
-├── cli/    `cove` 命令行
-└── gui/    Tauri v2 桌面应用（待实现）
+├── core/       领域模型、配置读写、目录绑定、产品适配器（无 UI 依赖）
+├── cli/        `cove` 命令行
+└── gui/        Tauri v2 + Svelte 5 桌面应用
+    ├── src/            Svelte 界面与设计 token（app.css）
+    ├── DESIGN.md       设计系统：配色、字体、间距、动效规范
+    └── src-tauri/      Tauri 壳，通过 cove-core 读取配置
 ```
+
+## 桌面界面
+
+```sh
+cd crates/gui
+npm install
+npm run tauri dev     # 桌面窗口
+npm run dev           # 浏览器里预览（使用内置演示数据）
+npm run check         # svelte-check
+npm run build         # 前端产物到 dist/
+```
+
+设计规范与动效原则见 [`crates/gui/DESIGN.md`](crates/gui/DESIGN.md)。
 
 ## 使用
 

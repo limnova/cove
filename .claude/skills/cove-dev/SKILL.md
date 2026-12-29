@@ -11,8 +11,9 @@ Cove 是按目录管理多个 AI 编程产品配置的工具，支持 Claude Cod
 
 - `crates/core`：领域模型、配置读写、目录绑定、产品适配器。**禁止**依赖 clap、TUI、Tauri 等任何 UI/CLI 框架。
 - `crates/cli`：参数解析与输出，只调用 core。业务规则禁止写在 CLI 层。
-- `crates/gui`（待建）：Tauri v2 壳，只调用 core，与 CLI 通过同一份配置文件协作。
+- `crates/gui`：Tauri v2 壳 + Svelte 5 前端，只通过 core 读写配置（Tauri command 在 `src-tauri/src/main.rs`），与 CLI 共用同一份配置文件。
 - 依赖方向只能是 `cli/gui -> core`，禁止反向。
+- GUI 视觉改动必须遵循 `crates/gui/DESIGN.md`：只用 `src/app.css` 里的 token，不引入第二套颜色、字体或随意时长；新交互需有动效且尊重 `prefers-reduced-motion`。
 
 ## 2. core 模块职责
 
