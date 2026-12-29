@@ -10,3 +10,6 @@ crates/gui/src-tauri/gen/
 # Playwright
 crates/gui/test-results/
 crates/gui/playwright-report/
+
+# Local planning notes
+docs/superpowers/
