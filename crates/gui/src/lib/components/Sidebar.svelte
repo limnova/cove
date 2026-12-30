@@ -1,75 +1,117 @@
 <script lang="ts">
   import Icon from '../ui/Icon.svelte';
-  import { t, type MessageKey } from '../i18n.svelte';
-
-  type View = 'overview' | 'profiles' | 'products';
+  import { productIds, productLabel } from '../bridge';
+  import { t } from '../i18n.svelte';
+  import type { AdapterInfo, Edition } from '../types';
 
   let {
-    view,
+    product = '',
+    edition = '',
+    adapters = [],
+    theme,
+    onToggleTheme,
     onNavigate,
     onOpenSettings,
   }: {
-    view: View;
-    onNavigate: (view: View) => void;
+    product?: string;
+    edition?: string;
+    adapters?: AdapterInfo[];
+    theme: 'light' | 'dark';
+    onToggleTheme: () => void;
+    onNavigate: (target: { product: string; edition: Edition }) => void;
     onOpenSettings: () => void;
   } = $props();
 
-  const items: { id: View; label: MessageKey; icon: string }[] = [
-    { id: 'overview', label: 'nav.overview', icon: 'overview' },
-    { id: 'profiles', label: 'nav.profiles', icon: 'profiles' },
-    { id: 'products', label: 'nav.products', icon: 'products' },
-  ];
+  let productList = $derived(productIds(adapters));
+  let compact = $state(false);
+
+  function editionFor(id: string) {
+    const choices = adapters.filter((item) => item.product === id);
+    return choices.find((item) => item.edition === edition)?.edition ?? choices[0].edition;
+  }
 </script>
 
-<aside class="flex min-h-0 min-w-0 flex-col border-r border-line bg-surface px-3.5 pt-[22px] pb-[18px] max-[760px]:flex-row max-[760px]:items-center max-[760px]:gap-2.5 max-[760px]:border-r-0 max-[760px]:border-b max-[760px]:px-3 max-[760px]:py-2">
-  <div class="flex flex-none items-center gap-2.5 px-2 pb-6 max-[760px]:pr-1 max-[760px]:pb-0">
-    <svg class="flex-none text-accent" width="26" height="26" viewBox="0 0 26 26" fill="none" aria-hidden="true">
-      <path
-        d="M3 15.5c2.5 0 2.5-4 5-4s2.5 4 5 4 2.5-4 5-4 2.5 4 5 4"
-        stroke="currentColor"
-        stroke-width="2.1"
-        stroke-linecap="round"
-      />
-      <path
-        d="M5 20c2 0 2-2.6 4-2.6s2 2.6 4 2.6 2-2.6 4-2.6 2 2.6 4 2.6"
-        stroke="currentColor"
-        stroke-width="1.4"
-        stroke-linecap="round"
-        opacity="0.45"
-      />
-    </svg>
-    <div class="min-w-0">
-      <div class="text-xl leading-none font-[650] tracking-[-0.04em]">cove</div>
-      <div class="mt-1 font-mono text-2xs tracking-[0.12em] text-ink-3 max-[760px]:hidden">AI WORKSPACE</div>
-    </div>
-  </div>
-
-  <nav class="flex flex-col gap-0.5 max-[760px]:min-w-0 max-[760px]:flex-row" aria-label={t('nav.primary')}>
-    {#each items as item (item.id)}
+{#snippet editions()}
+  <div class="edition-list" role="group" aria-label={t('edition.title')}>
+    {#each adapters.filter((item) => item.product === product) as adapter (adapter.edition)}
+      {const label = $derived(t(adapter.edition === 'cli' ? 'edition.cli' : 'edition.app'))}
       <button
         type="button"
-        class={{ 'nav-item': true, active: view === item.id }}
-        onclick={() => onNavigate(item.id)}
-        aria-current={view === item.id ? 'page' : undefined}
-        title={t(item.label)}
+        aria-label={`${productLabel(product)} · ${label}`}
+        title={label}
+        aria-pressed={edition === adapter.edition}
+        onclick={() => onNavigate(adapter)}
       >
-        <Icon name={item.icon} size={17} />
-        <span class="max-[600px]:sr-only">{t(item.label)}</span>
+        <Icon name={adapter.edition === 'cli' ? 'terminal' : 'monitor'} size={14} />
+        <span>{label}</span>
       </button>
     {/each}
-  </nav>
+  </div>
+{/snippet}
 
-  <div class="mt-auto flex flex-col gap-1 px-1.5 max-[760px]:m-0 max-[760px]:ml-auto max-[760px]:p-0">
+<aside class={['tool-bar', { compact }]}>
+  <div class="wordmark" data-tauri-drag-region>
     <button
-      type="button"
-      class="nav-item"
-      onclick={onOpenSettings}
-      aria-haspopup="dialog"
-      title={t('nav.settings')}
+      class="icon-btn"
+      aria-label={t('nav.sidebar')}
+      title={t('nav.sidebar')}
+      aria-expanded={!compact}
+      onclick={() => (compact = !compact)}
     >
-      <Icon name="settings" size={17} />
-      <span class="max-[600px]:sr-only">{t('nav.settings')}</span>
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
+        <rect x="1.5" y="2.5" width="13" height="11" rx="2" />
+        <path d="M6 3v10" /><path d="M2 3h4v10H2z" fill="currentColor" stroke="none" opacity=".25" />
+      </svg>
+    </button>
+    <svg width="20" height="20" viewBox="0 0 36 36" fill="currentColor" aria-hidden="true">
+      <path d="M2 22C10 19 15 8 23 3C20 10 18 15 18 19C12 18 9 22 2 22Z"/>
+      <path d="M2 26C12 26 14 18 22 23C26 26 30 24 34 21C30 28 25 31 19 28C13 25 8 31 2 26Z"/>
+      <path d="M21 19L24 9L31 22Z" opacity=".7"/>
+    </svg>
+    <span>Cove</span>
+  </div>
+  <nav aria-label={t('nav.primary')}>
+    <div class="nav-label">{t('nav.tools')}</div>
+    {#each productList as id (id)}
+      <button
+        type="button"
+        class="tool-link"
+        title={productLabel(id)}
+        aria-label={productLabel(id)}
+        onclick={() => onNavigate({ product: id, edition: editionFor(id) })}
+        aria-current={product === id ? 'page' : undefined}
+      >
+        <Icon name={id} size={16} />
+        <span>{productLabel(id)}</span>
+      </button>
+      {#if product === id}{@render editions()}{/if}
+    {/each}
+  </nav>
+  {#if productList.length}
+    <div class="profile-picker min-w-0 flex-1 min-[760px]:hidden">
+      <h1 class="truncate">{productLabel(product)}</h1>
+      <span class="ml-auto rotate-90"><Icon name="chevron" size={13} /></span>
+      <select
+        aria-label={t('nav.tools')}
+        value={product}
+        onchange={(event) => {
+          const id = event.currentTarget.value;
+          onNavigate({ product: id, edition: editionFor(id) });
+        }}
+      >
+        {#each productList as id (id)}
+          <option value={id}>{productLabel(id)}</option>
+        {/each}
+      </select>
+    </div>
+  {/if}
+  <div class="mobile-editions">{@render editions()}</div>
+  <div class="sidebar-actions">
+    <button class="icon-btn" aria-label={t(theme === 'light' ? 'settings.dark' : 'settings.light')} title={t('settings.theme')} onclick={onToggleTheme}>
+      <Icon name={theme === 'light' ? 'moon' : 'sun'} size={18} />
+    </button>
+    <button class="sidebar-settings" onclick={onOpenSettings} aria-haspopup="dialog" aria-label={t('nav.settings')} title={t('nav.settings')}>
+      <Icon name="settings" size={18} /><span class="max-[760px]:sr-only">{t('nav.settings')}</span>
     </button>
   </div>
 </aside>
-

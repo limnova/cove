@@ -1,46 +1,39 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
-  import { fly } from 'svelte/transition';
+  import { onMount, tick } from 'svelte';
+  import Modal from '../ui/Modal.svelte';
   import Icon from '../ui/Icon.svelte';
+  import { toast } from '../toast.svelte';
   import CopyButton from '../ui/CopyButton.svelte';
   import ConfirmDialog from '../ui/ConfirmDialog.svelte';
-  import BindDialog from './BindDialog.svelte';
-  import { launchLine, resolveProfile } from '../binding';
+  import ToolConfigForm from './ToolConfigForm.svelte';
+  import { launchLine, resolveBinding, resolveProfile } from '../binding';
   import { productIds, productLabel } from '../bridge';
-  import { motionMs } from '../motion';
-  import { locale, productBlurb, t, tp } from '../i18n.svelte';
-  import { applyProfile, launchProduct, listSnapshots, rollbackProject } from '../actions';
+  import { locale, t, tp } from '../i18n.svelte';
+  import { bindDirectory, applyProfile, launchProduct, listSnapshots, rollbackProject } from '../actions';
   import type { AppState, ApplyResult, Edition, RollbackResult, SnapshotInfo } from '../types';
 
   let {
     state: workspace,
     focusProduct = '',
+    focusEdition = '',
     onsaved,
-    onOpenProfiles,
   }: {
     state: AppState;
     focusProduct?: string;
+    focusEdition?: Edition | '';
     onsaved: (next: AppState) => void;
-    onOpenProfiles: () => void;
   } = $props();
 
   let adapters = $derived(workspace.adapters);
   let productList = $derived(productIds(adapters));
-  let selectedId = $state(
-    untrack(() =>
-      focusProduct && workspace.adapters.some((adapter) => adapter.product === focusProduct)
-        ? focusProduct
-        : '',
-    ),
+  let currentId = $derived(productList.includes(focusProduct) ? focusProduct : (productList[0] ?? ''));
+  let editions = $derived(adapters.filter((adapter) => adapter.product === currentId));
+  let effectiveEdition = $derived<Edition>(
+    focusEdition && editions.some((adapter) => adapter.edition === focusEdition)
+      ? focusEdition
+      : (editions[0]?.edition ?? 'cli'),
   );
-  let currentId = $derived(productList.includes(selectedId) ? selectedId : (productList[0] ?? ''));
-  let currentIndex = $derived(productList.indexOf(currentId));
-  let edition = $state<Edition>('cli');
-  let editions = $derived(adapters.filter((a) => a.product === currentId));
-  let effectiveEdition = $derived(
-    editions.some((a) => a.edition === edition) ? edition : (editions[0]?.edition ?? 'cli'),
-  );
-  let active = $derived(editions.find((a) => a.edition === effectiveEdition) ?? null);
+  let active = $derived(editions.find((adapter) => adapter.edition === effectiveEdition) ?? null);
   let boundProfile = $derived(resolveProfile(workspace, workspace.cwd));
   let sheetKey = $derived(`${currentId}-${effectiveEdition}`);
   let operation = $state<{ key: string; kind: 'apply' | 'launch' | 'undo' } | null>(null);
@@ -54,17 +47,84 @@
   let shownOutcome = $derived(outcome && outcome.key === sheetKey ? outcome : null);
   let shownRollback = $derived(rollback && rollback.key === sheetKey ? rollback : null);
   let lastSnapshot = $derived(snapshots.length ? snapshots[snapshots.length - 1] : null);
-  let bindSeq = 0;
-  let bindOpen = $state<{ key: number } | null>(null);
   let confirmUndo = $state(false);
 
+  let dirty = $state(false);
+  let saving = $state(false);
+  let creating = $state(false);
+  let reset = $state(0);
+  let confirmDiscard = $state(false);
+  let pendingProfile = $state('');
+  let binding = $state(false);
+  let report = $state<HTMLDivElement>();
+  let saveAs = $state(false);
+  let dialog = $state<'bindings' | 'paths' | 'history' | null>(null);
+  let snapshotsFailed = $state(false);
+  let source = $derived(resolveBinding(workspace, workspace.cwd));
+  let directories = $derived(workspace.bindings.filter((item) => item.profile === boundProfile?.name));
+  let editing = $derived(dirty || saveAs || creating || !boundProfile);
+  let locked = $derived(busyAnywhere || saving || binding);
+
   onMount(refreshSnapshots);
+
+  $effect(() => {
+    if (sheetKey) dialog = null;
+  });
+
+  function chooseProfile(select: HTMLSelectElement) {
+    const choice = select.value;
+    select.value = boundProfile?.name ?? '';
+    if (!choice) {
+      creating = true;
+      reset++;
+      void tick().then(() => document.getElementById('profile-name-input')?.focus());
+    } else pendingProfile = choice;
+  }
+
+  function cancelSaveAs() {
+    saveAs = false;
+  }
+
+  function resetDraft() {
+    saveAs = false;
+    creating = false;
+    dirty = false;
+    confirmDiscard = false;
+    reset++;
+  }
+
+  function profileSaved(next: AppState) {
+    outcome = null;
+    rollback = null;
+    resetDraft();
+    onsaved(next);
+  }
+
+  async function switchProfile() {
+    binding = true;
+    try {
+      profileSaved(await bindDirectory(workspace.cwd, pendingProfile));
+      toast(t('config.switched', { name: pendingProfile }));
+    } catch (cause) {
+      toast(message(cause), 'error');
+    } finally {
+      pendingProfile = '';
+      binding = false;
+    }
+  }
+
+  async function revealFeedback() {
+    await tick();
+    report?.scrollIntoView({ block: 'nearest' });
+  }
 
   async function refreshSnapshots() {
     try {
       snapshots = await listSnapshots();
+      snapshotsFailed = false;
     } catch {
       snapshots = [];
+      snapshotsFailed = true;
     }
   }
 
@@ -72,55 +132,43 @@
     return cause instanceof Error ? cause.message : String(cause);
   }
 
-  function onTabKey(event: KeyboardEvent, index: number) {
-    const last = productList.length - 1;
-    let nextIndex = -1;
-    if (event.key === 'ArrowDown') nextIndex = index === last ? 0 : index + 1;
-    else if (event.key === 'ArrowUp') nextIndex = index === 0 ? last : index - 1;
-    else if (event.key === 'Home') nextIndex = 0;
-    else if (event.key === 'End') nextIndex = last;
-    if (nextIndex < 0) return;
-    event.preventDefault();
-    const next = productList[nextIndex];
-    if (!next) return;
-    selectedId = next;
-    document.getElementById(`product-tab-${nextIndex}`)?.focus();
-  }
-
   async function applyNow() {
-    if (operation) return;
+    if (locked || editing) return;
     const key = sheetKey;
     operation = { key, kind: 'apply' };
     outcome = null;
     rollback = null;
     try {
       outcome = { key, result: await applyProfile(currentId, effectiveEdition) };
-      await refreshSnapshots();
     } catch (cause) {
       outcome = { key, error: message(cause) };
     } finally {
+      // A partially failed write can still leave a restorable snapshot.
+      await refreshSnapshots();
       operation = null;
+      void revealFeedback();
     }
   }
 
   async function launchNow() {
-    if (operation) return;
+    if (locked || editing) return;
     const key = sheetKey;
     operation = { key, kind: 'launch' };
     outcome = null;
     rollback = null;
     try {
       outcome = { key, result: await launchProduct(currentId, effectiveEdition), launched: true };
-      await refreshSnapshots();
     } catch (cause) {
       outcome = { key, error: message(cause) };
     } finally {
+      await refreshSnapshots();
       operation = null;
+      void revealFeedback();
     }
   }
 
   async function undoNow() {
-    if (operation) return;
+    if (locked || dirty || creating || saveAs) return;
     const key = sheetKey;
     operation = { key, kind: 'undo' };
     rollback = null;
@@ -132,6 +180,7 @@
       rollback = { key, error: message(cause) };
     } finally {
       operation = null;
+      void revealFeedback();
       confirmUndo = false;
     }
   }
@@ -155,278 +204,356 @@
   }
 </script>
 
-<div class="view-head">
-  <div>
-    <div class="eyebrow">{t('products.eyebrow')}</div>
-    <h1>{t('products.title')}</h1>
-    <p class="lede">{t('products.lede')}</p>
-  </div>
-  <span class="pill mono">{t('products.count', { products: productList.length, editions: adapters.length })}</span>
-</div>
-
-<div class="grid grid-cols-[250px_minmax(0,1fr)] items-start gap-5 max-[980px]:grid-cols-1 min-[1440px]:grid-cols-[280px_minmax(0,1fr)] min-[1440px]:gap-6">
-  <div class="card flex flex-col gap-0.5 p-1.5" role="tablist" aria-label={t('products.tablist')} aria-orientation="vertical">
-    {#each productList as id, index (id)}
-      <button
-        id={`product-tab-${index}`}
-        class={['rail-item group flex flex-col items-start gap-0.5 rounded-sm py-[11px] pr-3 pl-3.5 text-left', currentId === id && 'active']}
-        role="tab"
-        aria-selected={currentId === id}
-        aria-controls="product-detail"
-        tabindex={currentId === id ? 0 : -1}
-        onclick={() => (selectedId = id)}
-        onkeydown={(event) => onTabKey(event, index)}
-      >
-        <span class="text-base font-semibold tracking-[-0.01em] group-[.active]:text-accent">{productLabel(id)}</span>
-        <span class="text-xs text-ink-2">{productBlurb(id)}</span>
-        <span class="mt-1.5 flex gap-1">
-          {#each adapters.filter((a) => a.product === id) as adapter (adapter.edition)}
-            <span
-              class="rounded-[4px] bg-surface-2 px-[5px] font-mono text-2xs tracking-[0.07em] text-ink-2 uppercase group-[.active]:bg-surface"
-            >
-              {adapter.edition}
-            </span>
-          {/each}
-        </span>
-      </button>
-    {/each}
-  </div>
-
-  <div
-    class="min-w-0"
-    id="product-detail"
-    role="tabpanel"
-    aria-labelledby={currentIndex >= 0 ? `product-tab-${currentIndex}` : undefined}
-  >
-    {#if active}
-      <div class="card overflow-hidden" in:fly={{ y: 8, duration: motionMs(220) }}>
-        <header class="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b border-line px-[22px] pt-5 pb-[18px]">
-          <div>
-            <div class="eyebrow">{t('products.detailEyebrow')}</div>
-            <h2 class="mt-1 text-2xl tracking-[-0.03em]">{productLabel(currentId)}</h2>
-          </div>
-
-          <div class="seg w-[148px]" role="group" aria-label={t('products.editionGroup')} style="--idx: {effectiveEdition === 'cli' ? 0 : 1}; --count: 2">
-            <span class="seg-thumb"></span>
-            <button
-              type="button"
-              class={{ on: effectiveEdition === 'cli' }}
-              aria-pressed={effectiveEdition === 'cli'}
-              disabled={!editions.some((a) => a.edition === 'cli')}
-              onclick={() => (edition = 'cli')}
-            >
-              CLI
-            </button>
-            <button
-              type="button"
-              class={{ on: effectiveEdition === 'app' }}
-              aria-pressed={effectiveEdition === 'app'}
-              disabled={!editions.some((a) => a.edition === 'app')}
-              onclick={() => (edition = 'app')}
-            >
-              App
-            </button>
-          </div>
-        </header>
-
-        {#key sheetKey}
-          <div class="px-[22px] pt-2 pb-5" in:fly={{ y: 6, duration: motionMs(180) }}>
-            <dl class="m-0 divide-y divide-line">
-              <div class="grid grid-cols-[140px_minmax(0,1fr)] items-center gap-4 py-[9px] max-[560px]:grid-cols-1 max-[560px]:items-start max-[560px]:gap-1 max-[560px]:py-2.5">
-                <dt class="text-sm text-ink-2">{t('products.launch')}</dt>
-                <dd class="m-0 min-w-0 text-sm">
-                  {#if active.launch}
-                    <span class="flex min-w-0 items-center gap-1.5">
-                      <span class="mono inline-block min-w-0 truncate rounded-sm bg-surface-2 px-2 py-0.5 text-xs text-ink">{launchLine(active.launch)}</span>
-                      <CopyButton value={launchLine(active.launch)} label={t('copy.command')} />
-                    </span>
-                  {:else}
-                    <span class="text-ink-3">{t('products.openManually')}</span>
-                  {/if}
-                </dd>
-              </div>
-              <div class="grid grid-cols-[140px_minmax(0,1fr)] items-center gap-4 py-[9px] max-[560px]:grid-cols-1 max-[560px]:items-start max-[560px]:gap-1 max-[560px]:py-2.5">
-                <dt class="text-sm text-ink-2">{t('products.userConfig')}</dt>
-                <dd class="m-0 min-w-0 text-sm">
-                  <span class="flex min-w-0 items-center gap-1.5">
-                    <span class="mono min-w-0 truncate" title={homePath(active.userConfig)}>{homePath(active.userConfig)}</span>
-                    <CopyButton value={homePath(active.userConfig)} label={t('copy.userConfig')} />
-                  </span>
-                </dd>
-              </div>
-              <div class="grid grid-cols-[140px_minmax(0,1fr)] items-center gap-4 py-[9px] max-[560px]:grid-cols-1 max-[560px]:items-start max-[560px]:gap-1 max-[560px]:py-2.5">
-                <dt class="text-sm text-ink-2">{t('products.projectMcp')}</dt>
-                <dd class="m-0 min-w-0 text-sm">
-                  {#if active.projectMcp}
-                    <span class="flex min-w-0 items-center gap-1.5">
-                      <span class="mono min-w-0 truncate" title={fullProjectPath(active.projectMcp)}>{projectPath(active.projectMcp)}</span>
-                      <CopyButton value={fullProjectPath(active.projectMcp)} label={t('copy.projectMcp')} />
-                    </span>
-                  {:else}
-                    <span class="text-ink-3">{t('products.notWritten')}</span>
-                  {/if}
-                </dd>
-              </div>
-              <div class="grid grid-cols-[140px_minmax(0,1fr)] items-center gap-4 py-[9px] max-[560px]:grid-cols-1 max-[560px]:items-start max-[560px]:gap-1 max-[560px]:py-2.5">
-                <dt class="text-sm text-ink-2">{t('products.projectSettings')}</dt>
-                <dd class="m-0 min-w-0 text-sm">
-                  {#if active.projectSettings}
-                    <span class="flex min-w-0 items-center gap-1.5">
-                      <span class="mono min-w-0 truncate" title={fullProjectPath(active.projectSettings)}>{projectPath(active.projectSettings)}</span>
-                      <CopyButton value={fullProjectPath(active.projectSettings)} label={t('copy.projectSettings')} />
-                    </span>
-                  {:else}
-                    <span class="text-ink-3">{t('products.notWritten')}</span>
-                  {/if}
-                </dd>
-              </div>
-              <div class="grid grid-cols-[140px_minmax(0,1fr)] items-center gap-4 py-[9px] max-[560px]:grid-cols-1 max-[560px]:items-start max-[560px]:gap-1 max-[560px]:py-2.5">
-                <dt class="text-sm text-ink-2">{t('products.projectSkills')}</dt>
-                <dd class="m-0 min-w-0 text-sm">
-                  {#if active.projectSkills}
-                    <span class="flex min-w-0 items-center gap-1.5">
-                      <span class="mono min-w-0 truncate" title={fullProjectPath(active.projectSkills)}>{projectPath(active.projectSkills)}</span>
-                      <CopyButton value={fullProjectPath(active.projectSkills)} label={t('copy.projectSkills')} />
-                    </span>
-                  {:else}
-                    <span class="text-ink-3">{t('products.notWritten')}</span>
-                  {/if}
-                </dd>
-              </div>
-            </dl>
-            <p class="mt-1.5 text-xs text-ink-3">
-              {t('products.projectNotePrefix')} <span class="mono">{workspace.cwd}</span>{t('products.projectNoteSuffix')}
-            </p>
-
-            <footer class="mt-3.5 border-t border-dashed border-line pt-3.5">
-              <span class="eyebrow">{t('products.verifiedAgainst')}</span>
-              <p class="mt-1 text-xs leading-[1.55] text-ink-2">{active.source}</p>
-            </footer>
-
-            <div class="mt-4 flex items-center justify-between gap-4 border-t border-line pt-4 max-[640px]:flex-col max-[640px]:items-start">
-              {#if boundProfile}
-                <p class="text-sm leading-[1.5] text-ink-2">
-                  {t('products.writePrefix')} <strong class="font-semibold text-ink">{boundProfile.name}</strong>
-                  {t('products.writeMid')} <span class="mono">{workspace.cwd}</span>{t('products.writeSuffix')}
-                </p>
-                <div class="flex flex-none items-center gap-2">
-                  <button
-                    type="button"
-                    class="btn ghost"
-                    onclick={launchNow}
-                    disabled={!active.launch || busyAnywhere}
-                    aria-busy={launching ? 'true' : undefined}
-                    title={active.launch
-                      ? t('products.launchTitle', { command: launchLine(active.launch) })
-                      : t('products.launchTitleManual')}
-                  >
-                    {launching ? t('products.launching') : t('products.launch')}
-                  </button>
-                  <button
-                    type="button"
-                    class="btn primary"
-                    onclick={applyNow}
-                    disabled={busyAnywhere}
-                    aria-busy={applying ? 'true' : undefined}
-                  >
-                    {applying ? t('products.applying') : t('products.apply')}
-                  </button>
-                </div>
-              {:else}
-                <p class="text-sm leading-[1.5] text-ink-2">
-                  {t('products.unboundPrefix')} <span class="mono">{workspace.cwd}</span>{t('products.unboundSuffix')}
-                </p>
-                <div class="flex flex-none items-center gap-2">
-                  {#if workspace.profiles.length}
-                    <button type="button" class="btn ghost" onclick={() => (bindOpen = { key: ++bindSeq })}>
-                      <Icon name="plus" size={13} /> {t('products.bindDirectory')}
-                    </button>
-                  {:else}
-                    <button type="button" class="btn primary" onclick={onOpenProfiles}>
-                      {t('overview.createProfile')}
-                    </button>
-                  {/if}
-                </div>
-              {/if}
-            </div>
-
-            {#if shownOutcome?.error}
-              <div class="form-error mt-3" role="alert">{shownOutcome.error}</div>
-            {/if}
-            {#if shownOutcome?.result}
-              <div class="mt-3 flex flex-col gap-2" role="status">
-                {#if shownOutcome.launched && active.launch}
-                  <div class="mono text-ok">{t('products.launched', { command: launchLine(active.launch) })}</div>
-                {/if}
-                <div class="flex flex-col gap-1 rounded-sm bg-surface-2 px-3 py-2.5 text-xs">
-                  {#if shownOutcome.result.files.length}
-                    {#each shownOutcome.result.files as file (file)}
-                      <div class="mono text-ok">{t('products.wrote', { file })}</div>
-                    {/each}
-                  {:else}
-                    <div class="muted">{t('products.nothingToWrite')}</div>
-                  {/if}
-                  {#each shownOutcome.result.warnings as warning (warning)}
-                    <div class="mono text-warn">{t('products.warning', { message: warning })}</div>
-                  {/each}
-                </div>
-              </div>
-            {/if}
-
-            {#if lastSnapshot}
-              <div class="mt-4 flex items-center justify-between gap-4 border-t border-line pt-4 max-[640px]:flex-col max-[640px]:items-start">
-                <p class="text-xs leading-[1.55] text-ink-2">
-                  {tp('products.snapshots', snapshots.length)} <span class="mono">{workspace.cwd}</span>{t('products.last')} {lastSnapshot.profile}
-                  <span class="text-ink-3">·</span> {productLabel(lastSnapshot.product)} ({lastSnapshot.edition.toUpperCase()})
-                  <span class="text-ink-3">·</span> {formatTime(lastSnapshot.createdAtMs)}
-                </p>
-                <button
-                  type="button"
-                  class="btn ghost"
-                  onclick={() => (confirmUndo = true)}
-                  disabled={busyAnywhere}
-                  aria-busy={rolling ? 'true' : undefined}
-                >
-                  {rolling ? t('products.restoring') : t('products.undo')}
-                </button>
-              </div>
-            {/if}
-
-            {#if shownRollback?.error}
-              <div class="form-error mt-3" role="alert">{shownRollback.error}</div>
-            {/if}
-            {#if shownRollback?.result}
-              <div class="mt-3 flex flex-col gap-1 rounded-sm bg-surface-2 px-3 py-2.5 text-xs" role="status">
-                <div class="mono text-ok">
-                  {t('products.rolledBack', { id: shownRollback.result.snapshotId, profile: shownRollback.result.profile })}
-                </div>
-                {#each shownRollback.result.restored as file (file)}
-                  <div class="mono text-ink-2">{t('products.restored', { file })}</div>
-                {/each}
-                {#each shownRollback.result.removed as file (file)}
-                  <div class="mono text-ink-2">{t('products.removed', { file })}</div>
-                {/each}
-              </div>
-            {/if}
-          </div>
-        {/key}
-      </div>
+{#snippet destination(field: 'projectSettings' | 'projectMcp' | 'projectSkills', enabled: boolean)}
+  {const path = $derived(active?.[field])}
+  <span class="inline-path">
+    {#if !enabled}
+      {t('target.empty')}
+    {:else if path}
+      <span class="mono truncate" title={fullProjectPath(path)}>{projectPath(path)}</span>
+      <CopyButton value={fullProjectPath(path)} label={t(`copy.${field}`)} />
+    {:else}
+      <span class="text-warn">{t('target.unsupported')}</span>
     {/if}
-  </div>
-</div>
+  </span>
+{/snippet}
 
-{#if bindOpen}
-  {#key bindOpen.key}
-    <BindDialog
-      defaultPath={workspace.cwd}
-      profiles={workspace.profiles}
-      onclose={() => (bindOpen = null)}
-      onsaved={(next) => {
-        bindOpen = null;
-        onsaved(next);
-      }}
-    />
-  {/key}
+{#if active}
+  <div class="studio">
+    <div class="workspace-content">
+      <div class="context-row">
+        <Icon name="folder" size={20} />
+        <div class="group-title">
+          <h2 class="config-heading">{t('config.title')}</h2>
+          <div class="inline-path">
+            <span class="mono truncate" title={workspace.cwd}>{workspace.cwd}</span>
+            <CopyButton value={workspace.cwd} label={t('settings.copyWorkspace')} />
+          </div>
+        </div>
+        <div class="profile-context">
+          {#if boundProfile && !creating}
+            <button type="button" class="quiet-button" aria-haspopup="dialog" onclick={() => (dialog = 'bindings')}>
+              <Icon name="fork" size={14} /> {tp('config.dirs', directories.length)}
+            </button>
+          {/if}
+          {#if creating || !workspace.profiles.length}
+            <span class="pill">{t('config.new')}</span>
+          {:else}
+            <label class="profile-picker" title={dirty ? t('config.unsaved') : t('config.select')}>
+              <span class="truncate">{boundProfile?.name ?? t('config.select')}</span>
+              <span class="ml-auto rotate-90 text-ink-3"><Icon name="chevron" size={14} /></span>
+              <select
+                aria-label={t('config.select')}
+                value={boundProfile?.name ?? ''}
+                disabled={locked || dirty || saveAs}
+                onchange={(event) => chooseProfile(event.currentTarget)}
+              >
+                {#if !boundProfile}<option value="" disabled>{t('config.select')}</option>{/if}
+                {#each workspace.profiles as profile (profile.name)}
+                  <option value={profile.name}>{profile.name}</option>
+                {/each}
+                {#if boundProfile}<option value="">+ {t('config.new')}</option>{/if}
+              </select>
+            </label>
+          {/if}
+        </div>
+      </div>
+
+      {#if !editing && (shownOutcome || shownRollback)}
+        <div class="report" role="group" aria-label={t('target.report')} bind:this={report}>
+          <button class="icon-btn" aria-label={t('common.close')} onclick={() => { outcome = null; rollback = null; }}>
+            <Icon name="x" size={14} />
+          </button>
+          {#if shownOutcome?.error}
+            <div class="form-error mt-3" role="alert">{shownOutcome.error}</div>
+          {/if}
+          {#if shownOutcome?.result}
+            <div class="mono grid gap-1 rounded-md border border-line bg-surface py-3 pl-3 pr-9 text-xs" role="status">
+              {#if shownOutcome.launched && active.launch}
+                <div class="mono text-ok">{t('products.launched', { command: launchLine(active.launch) })}</div>
+              {/if}
+              {#if shownOutcome.result.files.length}
+                {#each shownOutcome.result.files as file}
+                  <div class="mono text-ok">{t('products.wrote', { file })}</div>
+                {/each}
+              {:else}
+                <div class="muted">{t('products.nothingToWrite')}</div>
+              {/if}
+              {#each shownOutcome.result.warnings as warning}
+                <div class="mono text-warn">{t('products.warning', { message: warning })}</div>
+              {/each}
+            </div>
+          {/if}
+
+          {#if shownRollback?.error}
+            <div class="form-error mt-3" role="alert">{shownRollback.error}</div>
+          {/if}
+          {#if shownRollback?.result}
+            <div class="mono grid gap-1 rounded-md border border-line bg-surface py-3 pl-3 pr-9 text-xs" role="status">
+              <div class="mono text-ok">
+                {t('products.rolledBack', { id: shownRollback.result.snapshotId, profile: shownRollback.result.profile })}
+              </div>
+              {#each shownRollback.result.restored as file}
+                <div class="mono text-ink-2">{t('products.restored', { file })}</div>
+              {/each}
+              {#each shownRollback.result.removed as file}
+                <div class="mono text-ink-2">{t('products.removed', { file })}</div>
+              {/each}
+            </div>
+          {/if}
+        </div>
+        {#if lastSnapshot}
+          <p class="mb-2 text-xs text-ink-2">
+            {tp('products.snapshots', snapshots.length)} <span class="mono">{workspace.cwd}</span>{t('products.last')}
+            {lastSnapshot.profile} · {productLabel(lastSnapshot.product)}
+            ({t(lastSnapshot.edition === 'app' ? 'edition.app' : 'edition.cli')})
+          </p>
+        {/if}
+      {/if}
+
+      {#key reset}
+        <ToolConfigForm
+          state={workspace}
+          profile={creating ? null : boundProfile}
+          disabled={busyAnywhere || binding}
+          {saveAs}
+          onsaved={profileSaved}
+          {destination}
+          onstatus={(changed, busy) => { dirty = changed; saving = busy; }}
+        />
+      {/key}
+
+      <div class="reference-row">
+        <button type="button" class="quiet-button" aria-haspopup="dialog" onclick={() => (dialog = 'paths')}>
+          <Icon name="folder" /> {t('products.nativePaths')} <Icon name="chevron" size={13} />
+        </button>
+        <button type="button" class="quiet-button" title={t('target.backup')} onclick={() => (dialog = 'history')} aria-haspopup="dialog">
+          <Icon name="history" size={16} />
+          {snapshotsFailed ? t('target.failed') : lastSnapshot ? t('target.history') + ' · ' + snapshots.length : t('target.history')}
+          <span class="ml-auto"><Icon name="chevron" size={14} /></span>
+        </button>
+        {#if lastSnapshot}
+          <button type="button" class="quiet-button text-accent" onclick={() => (confirmUndo = true)}
+            disabled={locked || dirty || creating || saveAs} aria-busy={rolling}>
+            <Icon name="history" size={15} /> {rolling ? t('products.restoring') : t('products.undo')}
+          </button>
+        {/if}
+      </div>
+    </div>
+
+    <footer class="action-pane">
+      <div class="footer-content">
+        <div class="min-w-0">
+          <div class="save-status">
+            <span role="status" class="flex min-w-0 items-center gap-1.5">
+              {#if editing}
+                <span class="size-2 shrink-0 rounded-full bg-warn"></span>
+                {saving ? t('config.saving') : saveAs || creating || !boundProfile ? t('config.new') : t('config.unsaved')}
+              {:else}
+                <span class="text-ok"><Icon name="check-circle" /></span>
+                <span class="truncate">{t('config.savedState')} · {boundProfile?.name}</span>
+              {/if}
+            </span>
+            {#if boundProfile && !creating && !saveAs}
+              <button class="quiet-button" disabled={locked} onclick={() => (saveAs = true)}>
+                <Icon name="copy" size={14} /> {t('config.saveAs')}
+              </button>
+            {/if}
+          </div>
+          {#if dirty && boundProfile && !creating && !saveAs}
+            <p class="text-xs text-ink-2">{t('config.sharedHint', { name: boundProfile.name })}</p>
+          {:else if !editing && !active.launch}
+            <p class="text-xs text-ink-2">{t('products.launchTitleManual')}</p>
+          {/if}
+        </div>
+        <div class="action-buttons">
+          {#if editing}
+            {#if saveAs}
+              <button class="btn ghost" disabled={locked} onclick={cancelSaveAs}>{t('common.cancel')}</button>
+            {:else if dirty || creating}
+              <button class="btn ghost" disabled={locked} onclick={() => dirty ? (confirmDiscard = true) : resetDraft()}>
+                {dirty ? t('config.discard') : t('common.cancel')}
+              </button>
+            {/if}
+            <button type="submit" form="tool-config" class="btn primary" disabled={locked} aria-keyshortcuts="Control+s Meta+s" title={t('config.save') + ' (Ctrl / ⌘ + S)'}>
+              <Icon name="check" /> {saving ? t('config.saving') : t('config.save')}
+            </button>
+          {:else}
+            <button
+              type="button"
+              class="btn ghost"
+              onclick={launchNow}
+              disabled={!active.launch || locked}
+              aria-busy={launching}
+              title={active.launch
+                ? t('products.launchTitle', { command: launchLine(active.launch) })
+                : t('products.launchTitleManual')}
+            >
+              <Icon name="play" size={14} /> {launching ? t('products.launching') : t(active.launch ? 'products.applyLaunch' : 'products.launch')}
+            </button>
+            <button type="button" class="btn primary" onclick={applyNow} disabled={locked} aria-busy={applying}>
+              {applying ? t('products.applying') : t('products.apply')}
+            </button>
+          {/if}
+        </div>
+      </div>
+    </footer>
+  </div>
+{/if}
+
+{#if dialog === 'paths' && active}
+  <Modal title={t('products.nativePaths')} subtitle={productLabel(currentId) + ' · ' + t(active.edition === 'cli' ? 'edition.cli' : 'edition.app')} onclose={() => (dialog = null)}>
+    <dl class="m-0 mt-2 divide-y divide-line border-y border-line">
+      <div class="grid grid-cols-[140px_minmax(0,1fr)] items-center gap-4 py-2.5 max-[560px]:grid-cols-1 max-[560px]:items-start max-[560px]:gap-1">
+        <dt class="text-sm text-ink-2">{t('products.launch')}</dt>
+        <dd class="m-0 min-w-0 text-sm">
+          {#if active.launch}
+            <span class="flex min-w-0 items-center gap-1.5">
+              <span class="mono inline-block min-w-0 truncate rounded-sm bg-surface-2 px-2 py-0.5 text-xs text-ink">{launchLine(active.launch)}</span>
+              <CopyButton value={launchLine(active.launch)} label={t('copy.command')} />
+            </span>
+          {:else}
+            <span class="text-ink-3">{t('products.openManually')}</span>
+          {/if}
+        </dd>
+      </div>
+      <div class="grid grid-cols-[140px_minmax(0,1fr)] items-center gap-4 py-2.5 max-[560px]:grid-cols-1 max-[560px]:items-start max-[560px]:gap-1">
+        <dt class="text-sm text-ink-2">{t('products.userConfig')}</dt>
+        <dd class="m-0 min-w-0 text-sm">
+          <span class="flex min-w-0 items-center gap-1.5">
+            <span class="mono min-w-0 truncate" title={homePath(active.userConfig)}>{homePath(active.userConfig)}</span>
+            <CopyButton value={homePath(active.userConfig)} label={t('copy.userConfig')} />
+          </span>
+        </dd>
+      </div>
+      <div class="grid grid-cols-[140px_minmax(0,1fr)] items-center gap-4 py-2.5 max-[560px]:grid-cols-1 max-[560px]:items-start max-[560px]:gap-1">
+        <dt class="text-sm text-ink-2">{t('products.projectMcp')}</dt>
+        <dd class="m-0 min-w-0 text-sm">
+          {#if active.projectMcp}
+            <span class="flex min-w-0 items-center gap-1.5">
+              <span class="mono min-w-0 break-all" title={fullProjectPath(active.projectMcp)}>{projectPath(active.projectMcp)}</span>
+              <CopyButton value={fullProjectPath(active.projectMcp)} label={t('copy.projectMcp')} />
+            </span>
+          {:else}
+            <span class="text-ink-3">{t('products.notWritten')}</span>
+          {/if}
+        </dd>
+      </div>
+      <div class="grid grid-cols-[140px_minmax(0,1fr)] items-center gap-4 py-2.5 max-[560px]:grid-cols-1 max-[560px]:items-start max-[560px]:gap-1">
+        <dt class="text-sm text-ink-2">{t('products.projectSettings')}</dt>
+        <dd class="m-0 min-w-0 text-sm">
+          {#if active.projectSettings}
+            <span class="flex min-w-0 items-center gap-1.5">
+              <span class="mono min-w-0 break-all" title={fullProjectPath(active.projectSettings)}>{projectPath(active.projectSettings)}</span>
+              <CopyButton value={fullProjectPath(active.projectSettings)} label={t('copy.projectSettings')} />
+            </span>
+          {:else}
+            <span class="text-ink-3">{t('products.notWritten')}</span>
+          {/if}
+        </dd>
+      </div>
+      <div class="grid grid-cols-[140px_minmax(0,1fr)] items-center gap-4 py-2.5 max-[560px]:grid-cols-1 max-[560px]:items-start max-[560px]:gap-1">
+        <dt class="text-sm text-ink-2">{t('products.projectSkills')}</dt>
+        <dd class="m-0 min-w-0 text-sm">
+          {#if active.projectSkills}
+            <span class="flex min-w-0 items-center gap-1.5">
+              <span class="mono min-w-0 break-all" title={fullProjectPath(active.projectSkills)}>{projectPath(active.projectSkills)}</span>
+              <CopyButton value={fullProjectPath(active.projectSkills)} label={t('copy.projectSkills')} />
+            </span>
+          {:else}
+            <span class="text-ink-3">{t('products.notWritten')}</span>
+          {/if}
+        </dd>
+      </div>
+    </dl>
+    <p class="mt-2 text-xs text-ink-3">
+      {t('products.projectNotePrefix')} <span class="mono">{workspace.cwd}</span>{t('products.projectNoteSuffix')}
+    </p>
+    <p class="mt-3 text-xs leading-[1.55] text-ink-2">
+      <span class="eyebrow">{t('products.verifiedAgainst')}</span>
+      <span class="ml-1.5">{active.source}</span>
+    </p>
+  </Modal>
+{:else if dialog === 'bindings' && boundProfile}
+  <Modal
+    title={t('config.scope', { name: boundProfile.name })}
+    subtitle={t('config.scopeHint')}
+    focusOnClose={() => saveAs ? document.getElementById('profile-name-input') : null}
+    onclose={() => (dialog = null)}
+  >
+    <ul class="divide-y divide-line">
+      {#each directories as directory}
+        <li class="flex items-center gap-2 py-3">
+          <Icon name="folder" />
+          <span class="mono min-w-0 flex-1 text-sm break-all">{directory.path}</span>
+          {#if source?.path === directory.path}<span class="pill accent">{t('config.bound')}</span>{/if}
+          <CopyButton value={directory.path} label={t('common.copy') + ' · ' + directory.path} />
+        </li>
+      {/each}
+    </ul>
+    {#if source && source.path !== workspace.cwd}
+      <p class="hint break-all">{t('target.inherited', { path: source.path })}</p>
+    {/if}
+    {#snippet footer()}
+      <button class="btn ghost ml-auto" data-autofocus onclick={() => (dialog = null)}>{t('common.done')}</button>
+      {#if !saveAs}
+        <button class="btn primary" disabled={locked} onclick={() => { dialog = null; saveAs = true; }}>
+          {t('config.copyAction')}
+        </button>
+      {/if}
+    {/snippet}
+  </Modal>
+{:else if dialog === 'history'}
+  <Modal title={t('target.history')} subtitle={workspace.cwd} onclose={() => (dialog = null)}>
+    {#if snapshotsFailed}
+      <button class="btn ghost" onclick={refreshSnapshots}>{t('app.retry')}</button>
+    {:else if !snapshots.length}
+      <p class="text-ink-2">{t('target.none')}</p>
+    {:else}
+      {#each [...snapshots].reverse() as snapshot, index}
+        <details class="snapshot" open={index === 0}>
+          <summary class="cursor-pointer py-3">
+            {productLabel(snapshot.product)} · {t(snapshot.edition === 'app' ? 'edition.app' : 'edition.cli')} · {snapshot.profile}
+            {#if !index}<span class="pill accent">{t('target.latest')}</span>{/if}
+            <p class="text-xs text-ink-2">{formatTime(snapshot.createdAtMs)}</p>
+          </summary>
+          {#each snapshot.files as file}
+            <p class="mono pb-2 text-xs break-all">{file}</p>
+          {/each}
+        </details>
+      {/each}
+    {/if}
+    {#snippet footer()}
+      <button class="btn ghost ml-auto" data-autofocus onclick={() => (dialog = null)}>{t('common.done')}</button>
+      {#if lastSnapshot}
+        <button class="btn danger" disabled={locked || dirty || creating || saveAs} onclick={() => { dialog = null; confirmUndo = true; }}>
+          {t('products.undo')}
+        </button>
+      {/if}
+    {/snippet}
+  </Modal>
+{/if}
+
+{#if pendingProfile}
+  <ConfirmDialog
+    title={t('config.switchTitle', { name: pendingProfile })}
+    message={t('config.switchHint', { dir: workspace.cwd })}
+    confirmLabel={t('config.switch')}
+    busy={binding}
+    onconfirm={switchProfile}
+    onclose={() => (pendingProfile = '')}
+  />
+{/if}
+
+{#if confirmDiscard}
+  <ConfirmDialog
+    title={t('config.discardTitle')}
+    message={t('config.discardHint')}
+    confirmLabel={t('config.discard')}
+    danger
+    onconfirm={resetDraft}
+    onclose={() => (confirmDiscard = false)}
+  />
 {/if}
 
 {#if confirmUndo && lastSnapshot}
@@ -436,7 +563,7 @@
       id: lastSnapshot.id,
       profile: lastSnapshot.profile,
       product: productLabel(lastSnapshot.product),
-      edition: lastSnapshot.edition.toUpperCase(),
+      edition: t(lastSnapshot.edition === 'app' ? 'edition.app' : 'edition.cli'),
     })}
     detail={t('products.undoConfirmDetail')}
     confirmLabel={t('products.undo')}

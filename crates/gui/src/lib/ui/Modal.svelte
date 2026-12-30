@@ -20,6 +20,7 @@
     size = 'md',
     busy = false,
     onclose,
+    focusOnClose,
     children,
     footer,
   }: {
@@ -28,6 +29,7 @@
     size?: 'sm' | 'md' | 'lg';
     busy?: boolean;
     onclose: () => void;
+    focusOnClose?: () => HTMLElement | null;
     children: Snippet;
     footer?: Snippet;
   } = $props();
@@ -83,7 +85,8 @@
     return () => {
       releaseInert();
       setModalOpen(false);
-      if (previous?.isConnected) previous.focus({ preventScroll: true });
+      const destination = focusOnClose?.() ?? previous;
+      if (destination?.isConnected) destination.focus({ preventScroll: destination === previous });
     };
   });
 
@@ -128,7 +131,7 @@
 <svelte:window onkeydown={handleKey} />
 
 <div
-  class="fixed inset-0 z-50 grid place-items-center bg-scrim p-6 backdrop-blur-[2px]"
+  class="fixed inset-0 z-50 grid grid-cols-1 place-items-center bg-scrim p-6 backdrop-blur-[2px] max-[480px]:p-3"
   role="presentation"
   bind:this={overlay}
   onmousedown={(event) => {
@@ -137,7 +140,7 @@
   transition:fade={{ duration: motionMs(160) }}
 >
   <div
-    class="card {size === 'sm' ? 'w-[min(440px,100%)]' : size === 'lg' ? 'w-[min(560px,100%)]' : 'w-[min(620px,100%)]'} flex max-h-[calc(100vh-64px)] flex-col overflow-hidden border border-line bg-bg shadow-pop focus:outline-none"
+    class="card {size === 'sm' ? 'w-[min(440px,100%)]' : size === 'lg' ? 'w-[min(560px,100%)]' : 'w-[min(620px,100%)]'} flex max-h-[calc(100vh-64px)] min-w-0 flex-col overflow-hidden [overflow-wrap:anywhere] border border-line bg-bg shadow-pop focus:outline-none"
     bind:this={panel}
     role="dialog"
     aria-modal="true"
@@ -169,7 +172,7 @@
       {@render children()}
     </div>
     {#if footer}
-      <footer class="flex items-center gap-2 border-t border-line bg-surface px-[22px] py-3.5">
+      <footer class="flex flex-wrap items-center justify-end gap-2 border-t border-line bg-surface px-[22px] py-3.5 max-[440px]:px-3">
         {@render footer()}
       </footer>
     {/if}

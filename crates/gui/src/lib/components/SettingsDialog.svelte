@@ -24,13 +24,13 @@
     <section aria-labelledby="settings-appearance-heading">
       <h3 id="settings-appearance-heading" class="eyebrow">{t('settings.appearance')}</h3>
       <div class="mt-2 divide-y divide-line rounded-md border border-line bg-surface">
-        <div class="flex items-center justify-between gap-4 px-4 py-3">
+        <div class="flex items-center justify-between gap-4 px-4 py-3 max-[520px]:flex-col max-[520px]:items-start max-[520px]:gap-2">
           <div class="min-w-0">
             <div class="text-sm font-semibold text-ink">{t('settings.theme')}</div>
             <p class="text-xs text-ink-3">{t('settings.themeHint')}</p>
           </div>
           <div
-            class="seg w-[168px] shrink-0"
+            class="seg w-[168px] shrink-0 max-[520px]:w-full"
             role="group"
             aria-label={t('settings.theme')}
             style="--idx: {theme === 'dark' ? 1 : 0}; --count: 2"
@@ -57,13 +57,13 @@
           </div>
         </div>
 
-        <div class="flex items-center justify-between gap-4 px-4 py-3">
+        <div class="flex items-center justify-between gap-4 px-4 py-3 max-[520px]:flex-col max-[520px]:items-start max-[520px]:gap-2">
           <div class="min-w-0">
             <div class="text-sm font-semibold text-ink">{t('settings.language')}</div>
             <p class="text-xs text-ink-3">{t('settings.languageHint')}</p>
           </div>
           <div
-            class="seg w-[132px] shrink-0"
+            class="seg w-[132px] shrink-0 max-[520px]:w-full"
             role="group"
             aria-label={t('settings.language')}
             style="--idx: {locale.current === 'zh' ? 1 : 0}; --count: 2"

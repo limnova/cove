@@ -8,6 +8,7 @@ import type {
   RollbackResult,
   SnapshotInfo,
 } from './types';
+import { resolveProfile } from './binding';
 import { demoState } from './demo';
 
 export interface ProfileDraft {
@@ -89,14 +90,15 @@ export async function runDoctor(): Promise<DoctorIssue[]> {
 function demoApply(product: string, edition: string): ApplyResult {
   const adapter = demo.adapters.find((a) => a.product === product && a.edition === edition);
   if (!adapter) throw new Error(`unknown product edition ${product}/${edition}`);
-  const profile = demo.profiles[0];
+  const profile = resolveProfile(demo, demo.cwd);
   if (!profile) throw new Error('no profile bound to this directory');
   const files: string[] = [];
   const warnings: string[] = [];
   if (profile.mcp.length && adapter.projectMcp) files.push(adapter.projectMcp);
   if (profile.provider) {
-    if (adapter.projectSettings) files.push(adapter.projectSettings);
-    else warnings.push(`${product}: provider settings are not written by Cove; configure them natively.`);
+    if (adapter.projectSettings) {
+      if (!files.includes(adapter.projectSettings)) files.push(adapter.projectSettings);
+    } else warnings.push(`${product}: provider settings are not written by Cove; configure them natively.`);
   }
   if (profile.skills.length) {
     if (adapter.projectSkills) files.push(adapter.projectSkills);

@@ -14,6 +14,7 @@ Cove 是按目录管理多个 AI 编程产品配置的工具，支持 Claude Cod
 - `crates/gui`：Tauri v2 壳 + Svelte 5 前端，只通过 core 读写配置（Tauri command 在 `src-tauri/src/main.rs`），与 CLI 共用同一份配置文件。
 - 依赖方向只能是 `cli/gui -> core`，禁止反向。
 - GUI 视觉改动必须遵循 `crates/gui/DESIGN.md`：只用 `src/app.css` 里的 token，不引入第二套颜色、字体或随意时长；新交互需有动效且尊重 `prefers-reduced-motion`。
+- GUI 在切换工具和 CLI/App 版本时保留 Profile 草稿。保存更新共享配置，另存为新建副本并绑定当前目录。右栏按适配器元数据展示写入位置，真实结果以 core 返回为准。验证时覆盖草稿保留、另存副本、切换目录绑定、保存与应用、跨工具快照回滚。
 
 ## 2. core 模块职责
 

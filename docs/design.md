@@ -130,7 +130,7 @@ crates/
 
 ### GUI（`crates/gui/`）
 
-- 视图：Overview（当前 profile、产品卡、绑定列表、健康检查）、Profiles（列表 + 详情 + 新建/编辑/删除弹窗）、Products（适配信息 + CLI/App 切换 + Apply to project + Launch + Undo last apply 与快照信息）。
+- 在工作区左侧切换工具和 CLI/App 版本，右侧编辑共享 Profile 并查看绑定范围。各配置分组根据适配器元数据和草稿显示写入位置。底部固定操作栏提供保存、另存为、应用与启动。直接保存更新共享配置，另存为创建副本并绑定当前目录。跨工具保留同一草稿。回滚始终针对当前目录的最近一份快照。
 - 启动产品：GUI 复用 `project::apply_to_project` 先写入配置，再用 `launch::terminal_command` 打开新终端窗口运行产品（Windows 优先 `wt`，否则 `cmd /C start ... cmd /K`；Unix 依次尝试 `x-terminal-emulator` / `gnome-terminal` / `konsole`）。产品 CLI 不在 PATH 或该版本没有启动命令时明确报错/禁用按钮。
 - Tauri 命令（`src-tauri/src/main.rs`）：`get_state`、`save_profile`、`delete_profile`、`bind_directory`、`unbind_directory`、`apply_profile`、`launch_product`、`rollback_project`、`list_snapshots`、`run_doctor`；每次写操作后返回最新完整状态。
 - 浏览器预览（`npm run dev`）没有 Tauri 时走 `src/lib/actions.ts` 的内存演示数据（`demo.ts`），行为与 core 规则保持一致（含内存快照与回滚）。
@@ -143,7 +143,7 @@ crates/
 - core 模型 / 配置（带 schema 版本）/ 绑定 / ops / doctor / 5 产品 × 2 版本适配器
 - 项目级 apply 快照与回滚（每项目保留最近 10 份）；GUI 与 CLI 共用 `project.rs`
 - CLI 全部命令（含 `rollback`）
-- GUI 上述视图与增删改、apply、启动、回滚、健康检查、明暗主题、自定义标题栏
+- GUI 支持新建、编辑、切换目录配置、应用、启动、回滚、明暗主题与自定义标题栏。删除配置、解绑和健康检查通过 CLI 操作。
 - 适配器补齐：Codex 远程 MCP（`url`）、Codex / Qoder / Antigravity 的 skills 物化
 - doctor：配置版本、密钥环境变量存在性、绑定目录下原生配置可解析性
 - 测试：core 单元 + `crates/core/tests/project_flow.rs` 集成流程；GUI Playwright 端到端（浏览器演示模式）

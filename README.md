@@ -2,7 +2,7 @@
 
 按目录管理 AI 编程产品配置的轻量工具。给每个项目目录绑定一套配置（供应商、skills、MCP），在 Claude Code、Codex、OpenCode、Qoder、Antigravity 的 CLI 与 App 版本之间切换，不再全局来回改配置。
 
-> 状态：早期开发中。已完成领域模型、配置读写、目录绑定、5 个产品 × CLI/App 的原生配置适配器、CLI 全部命令（含 apply 快照与回滚），以及 Tauri + Svelte 的桌面界面（查看工作区与健康检查、新建/编辑/删除 Profile、绑定/解绑目录、将 Profile 应用到当前项目并支持在新终端启动与撤销上次 Apply）。
+> 状态：早期开发中。已支持按目录管理配置、5 个产品的 CLI 和桌面端适配、项目快照与回滚。CLI 与桌面界面共用同一份配置。
 
 **设计文档**：
 - 产品定位、领域模型、适配器能力边界、模块划分与路线图：[`docs/design.md`](docs/design.md)
@@ -50,9 +50,12 @@ npm run check         # svelte-check
 npm run build         # 前端产物到 dist/
 ```
 
-界面支持：新建/编辑/删除 Profile（Provider、MCP 服务器、Skills）、绑定/解绑目录、把当前 Profile 写入产品原生项目配置（Products 页，写前自动快照）、在新终端窗口启动产品（Launch）、撤销上次 Apply（Undo last apply）、健康检查（Overview 页）、CLI/App 适配信息查看、设置弹窗（主题、语言、配置文件与当前目录）。所有写操作复用 `cove-core::ops`、`cove-core::project` 与 `cove-core::adapter`，与 CLI 落到同一份配置。
+1. 在左侧选择工具和版本（CLI 或桌面端），在右侧确认当前目录并编辑配置（Profile）。切换工具和版本或前进后退都会保留草稿。窄窗口使用顶部的工具和版本选择器。
+2. 点击“绑定目录”查看哪些目录共用这套配置。要保留其他目录的配置，可以用“另存为”把当前草稿保存成副本，绑定到当前目录。直接保存或按 Ctrl/Cmd + S 则更新共享配置。首次使用时，保存新配置会绑定当前目录。
+3. 编辑模型服务、MCP 服务器、Skills 时，各分组标题旁会显示对应的项目路径或支持情况。实际写入文件以操作结果为准。点击“原生配置位置”可查看启动命令和用户级配置路径。
+4. “应用到项目”写入所选工具的项目配置，“应用并启动”还会启动工具。写入前自动创建快照。在“项目快照”中可以查看每次操作的工具、时间和文件。撤销会恢复当前项目最近一次应用，可能涉及其他工具，确认前请核对快照信息。
 
-界面支持中英文（跟随系统语言，可在设置中切换）。交互遵循常见桌面范式：Overview 的产品卡片直达对应产品（`#products/<id>`，支持前进/后退），删除、解绑等破坏性操作先确认，编辑未保存关闭时提示放弃，操作成功以 Toast 反馈，弹窗支持焦点循环、Esc 关闭并恢复焦点。详情见 [`crates/gui/DESIGN.md`](crates/gui/DESIGN.md)。
+设置中可以切换中英文和明暗主题、查看配置文件与当前目录。删除配置、解除目录绑定和健康检查可分别使用 `cove profile remove`、`cove unbind`、`cove doctor`。
 
 设计规范与动效原则见 [`crates/gui/DESIGN.md`](crates/gui/DESIGN.md)。
 

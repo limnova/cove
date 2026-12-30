@@ -2,8 +2,10 @@
   import { onMount } from 'svelte';
   import type { Window } from '@tauri-apps/api/window';
   import { t } from '../i18n.svelte';
+  import { productLabel } from '../bridge';
+  import type { Edition } from '../types';
 
-  let { title }: { title: string } = $props();
+  let { product, edition }: { product: string; edition: Edition | '' } = $props();
 
   let maximized = $state(false);
   let desktop = $state(false);
@@ -32,19 +34,14 @@
   }
 </script>
 
-<header class="flex h-[38px] flex-none items-center justify-between border-b border-line bg-surface select-none" data-tauri-drag-region>
-  <div class="flex h-full items-center gap-2 px-3.5 text-accent" data-tauri-drag-region>
-    <svg class="mark" width="16" height="16" viewBox="0 0 26 26" fill="none" aria-hidden="true" data-tauri-drag-region>
-      <path
-        d="M3 15.5c2.5 0 2.5-4 5-4s2.5 4 5 4 2.5-4 5-4 2.5 4 5 4"
-        stroke="currentColor"
-        stroke-width="2.4"
-        stroke-linecap="round"
-      />
-    </svg>
-    <span class="font-sans text-xs font-semibold tracking-[0.01em] text-ink-2" data-tauri-drag-region>{title}</span>
-  </div>
-
+<header class="title-bar" data-tauri-drag-region>
+  {#if product}
+    <div class="breadcrumb">
+      <h1>{productLabel(product)}</h1>
+      <span aria-hidden="true">/</span>
+      <strong>{t(edition === 'app' ? 'edition.app' : 'edition.cli')}</strong>
+    </div>
+  {/if}
   {#if desktop}
     <div class="flex h-full">
       <button class="grid h-full w-11 place-items-center text-ink-2 transition-colors duration-120 ease-soft hover:bg-surface-2 hover:text-ink active:bg-line" aria-label={t('titlebar.minimize')} onclick={() => withWindow((win) => win.minimize())}>
