@@ -77,12 +77,7 @@
 </script>
 
 <div class="view-head">
-  <div>
-    <div class="eyebrow">{t('overview.eyebrow')}</div>
-    <h1>{t('overview.title')}</h1>
-    <p class="lede">{t('overview.lede')}</p>
-  </div>
-  <div class="mono inline-flex max-w-[340px] items-center gap-2 whitespace-nowrap rounded-full border border-line bg-surface px-3 py-1.5 text-xs text-ink-2 max-[640px]:max-w-full" title={workspace.cwd}>
+  <div class="mono ml-auto inline-flex max-w-[340px] items-center gap-2 whitespace-nowrap rounded-full border border-line bg-surface px-3 py-1.5 text-xs text-ink-2 max-[640px]:ml-0 max-[640px]:max-w-full" title={workspace.cwd}>
     <Icon name="folder" size={14} />
     <span class="min-w-0 truncate">{workspace.cwd}</span>
   </div>

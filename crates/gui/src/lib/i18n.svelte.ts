@@ -50,9 +50,6 @@ const en = {
   'product.qoder.blurb': 'Agentic IDE',
   'product.antigravity.blurb': 'Agent-first IDE',
 
-  'overview.eyebrow': 'WORKSPACE',
-  'overview.title': 'Overview',
-  'overview.lede': 'Each directory carries its own profile into every agent.',
   'overview.currentProfile': 'CURRENT PROFILE',
   'overview.bound': 'bound',
   'overview.provider': 'PROVIDER',
@@ -307,9 +304,6 @@ const zh: Record<MessageKey, string> = {
   'product.qoder.blurb': '智能体 IDE',
   'product.antigravity.blurb': '智能体优先的 IDE',
 
-  'overview.eyebrow': '工作区',
-  'overview.title': '概览',
-  'overview.lede': '每个目录都带着自己的 Profile 进入各个智能体。',
   'overview.currentProfile': '当前 PROFILE',
   'overview.bound': '已绑定',
   'overview.provider': 'PROVIDER',
